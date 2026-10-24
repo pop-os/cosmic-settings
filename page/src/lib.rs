@@ -59,6 +59,13 @@ pub trait Page<Message: Clone + 'static>: Downcast {
         None
     }
 
+    /// Set focus in app
+    #[allow(unused)]
+    #[inline]
+    fn focus(&self) -> Task<Message> {
+        Task::none()
+    }
+
     /// Get info on dialog state
     #[inline]
     fn dialog_open(&self) -> bool {
@@ -100,6 +107,13 @@ pub trait Page<Message: Clone + 'static>: Downcast {
     #[inline]
     fn on_context_drawer_close(&mut self) -> Task<Message> {
         Task::none()
+    }
+
+    /// Used for preparing page for search
+    #[allow(unused)]
+    #[inline]
+    fn on_search(&mut self) -> Task<Message> {
+        self.on_enter()
     }
 
     /// Reload page metadata via a Task.

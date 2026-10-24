@@ -367,7 +367,10 @@ impl Page {
             }
             Message::XwaylandEiSession(apps) => self.xwayland_ei_session = apps,
             Message::OpenXwaylandEiApps => {
-                return cosmic::task::message(crate::app::Message::OpenContextDrawer(self.entity,None));
+                return cosmic::task::message(crate::app::Message::OpenContextDrawer(
+                    self.entity,
+                    None,
+                ));
             }
             Message::RememberXwaylandEiSessionApp(app) => {
                 if let Some(&allowed) = self.xwayland_ei_session.get(&app) {

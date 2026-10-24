@@ -1064,9 +1064,16 @@ impl SettingsApp {
             .map(Message::PageMessage)
             .map(Into::into);
 
+        let focus_task = self
+            .pages
+            .focus(page)
+            .map(Message::PageMessage)
+            .map(Into::into);
+
         Task::batch(vec![
             leave_task,
             page_task,
+            focus_task,
             close_context_drawer_task,
             cosmic::task::future(async { Message::SetWindowTitle }),
         ])

@@ -162,6 +162,15 @@ impl<Message: Clone + 'static> Binder<Message> {
         page.dialog()
     }
 
+    #[inline]
+    pub fn focus(&mut self, id: crate::Entity) -> Task<Message> {
+        if let Some(page) = self.page.get_mut(id) {
+            return page.focus();
+        }
+
+        Task::none()
+    }
+
     /// Obtain a reference to a page by its type ID.
     #[must_use]
     #[inline]
