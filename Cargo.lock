@@ -151,6 +151,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.3",
  "once_cell",
  "serde",
@@ -873,7 +874,7 @@ dependencies = [
 [[package]]
 name = "build_helpers"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic#3479b2fdd44c91d573628afd28888beefbb62ddc"
+source = "git+https://github.com/pop-os/libcosmic#772881a0d21aa7b445e503d3dbe67ab8ceacc2d2"
 dependencies = [
  "cfg_aliases 0.2.2",
 ]
@@ -1400,7 +1401,7 @@ dependencies = [
 [[package]]
 name = "cosmic-comp-config"
 version = "1.0.0"
-source = "git+https://github.com/pop-os/cosmic-comp#2127b8b84fead99c71a2b4dcdac72decf29586ad"
+source = "git+https://github.com/pop-os/cosmic-comp#4e0995f9a3784d5fc24401c4f5fdaf19664f9943"
 dependencies = [
  "cosmic-config",
  "input",
@@ -1412,7 +1413,7 @@ dependencies = [
 [[package]]
 name = "cosmic-config"
 version = "1.0.0"
-source = "git+https://github.com/pop-os/libcosmic#3479b2fdd44c91d573628afd28888beefbb62ddc"
+source = "git+https://github.com/pop-os/libcosmic#772881a0d21aa7b445e503d3dbe67ab8ceacc2d2"
 dependencies = [
  "atomicwrites",
  "cosmic-config-derive",
@@ -1433,7 +1434,7 @@ dependencies = [
 [[package]]
 name = "cosmic-config-derive"
 version = "1.0.0"
-source = "git+https://github.com/pop-os/libcosmic#3479b2fdd44c91d573628afd28888beefbb62ddc"
+source = "git+https://github.com/pop-os/libcosmic#772881a0d21aa7b445e503d3dbe67ab8ceacc2d2"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -2367,7 +2368,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3296,7 +3297,7 @@ dependencies = [
 [[package]]
 name = "iced_accessibility"
 version = "0.1.0"
-source = "git+https://github.com/pop-os/libcosmic#3479b2fdd44c91d573628afd28888beefbb62ddc"
+source = "git+https://github.com/pop-os/libcosmic#772881a0d21aa7b445e503d3dbe67ab8ceacc2d2"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3305,7 +3306,7 @@ dependencies = [
 [[package]]
 name = "iced_core"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic#3479b2fdd44c91d573628afd28888beefbb62ddc"
+source = "git+https://github.com/pop-os/libcosmic#772881a0d21aa7b445e503d3dbe67ab8ceacc2d2"
 dependencies = [
  "bitflags 2.13.2",
  "build_helpers",
@@ -3342,7 +3343,7 @@ dependencies = [
 [[package]]
 name = "iced_futures"
 version = "0.14.0"
-source = "git+https://github.com/pop-os/libcosmic#3479b2fdd44c91d573628afd28888beefbb62ddc"
+source = "git+https://github.com/pop-os/libcosmic#772881a0d21aa7b445e503d3dbe67ab8ceacc2d2"
 dependencies = [
  "futures",
  "iced_core",
@@ -6519,7 +6520,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -6532,7 +6533,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -7278,10 +7279,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -8365,7 +8366,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
