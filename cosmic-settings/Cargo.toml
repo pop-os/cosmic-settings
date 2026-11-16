@@ -181,7 +181,7 @@ page-input = [
     "dep:xkeysym",
     "wayland",
 ]
-page-legacy-applications = ["cosmic-comp-config", "dep:cosmic-randr"]
+page-legacy-applications = ["cosmic-comp-config", "dep:cosmic-randr", "dep:zbus"]
 page-networking = ["xdg-portal", "dep:nmrs", "dep:secret-service", "dep:zbus"]
 page-power = ["dep:upower-zbus", "dep:zbus"]
 page-region = [
