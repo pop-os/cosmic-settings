@@ -33,6 +33,9 @@ pub enum Message {
     SetXwaylandEiNoPrompt(bool),
     SetXwaylandEiDecision(String, XwaylandEiDecision),
     RemoveXwaylandEiApp(String),
+    XwaylandEiSession(HashMap<String, bool>),
+    RememberXwaylandEiSessionApp(String),
+    ForgetXwaylandEiSessionApp(String),
     Surface(surface::Action<crate::app::Message>),
 }
 
@@ -52,10 +55,24 @@ pub struct Page {
     comp_config_xwayland_eavesdropping: XwaylandEavesdropping,
     comp_config_xwayland_ei_no_prompt: bool,
     comp_config_xwayland_ei_apps: HashMap<String, XwaylandEiDecision>,
+    // Unsaved answers the compositor keeps until logout, `true` is allowed
+    xwayland_ei_session: HashMap<String, bool>,
     xwayland_ei_decision_labels: [String; 2],
 }
 
 const EI_DECISIONS: [XwaylandEiDecision; 2] = [XwaylandEiDecision::Allow, XwaylandEiDecision::Deny];
+
+#[zbus::proxy(
+    interface = "com.system76.CosmicComp.Ei",
+    default_service = "com.system76.CosmicComp",
+    default_path = "/com/system76/CosmicComp/Ei"
+)]
+trait CompEi {
+    #[zbus(property)]
+    fn xwayland_session_apps(&self) -> zbus::Result<HashMap<String, bool>>;
+
+    fn forget_xwayland_app(&self, name: &str) -> zbus::Result<()>;
+}
 
 impl Default for Page {
     fn default() -> Self {
@@ -89,6 +106,7 @@ impl Default for Page {
             comp_config_xwayland_eavesdropping,
             comp_config_xwayland_ei_no_prompt: false,
             comp_config_xwayland_ei_apps: HashMap::new(),
+            xwayland_ei_session: HashMap::new(),
             xwayland_ei_decision_labels: [
                 fl!("legacy-app-input-emulation", "allow"),
                 fl!("legacy-app-input-emulation", "deny"),
@@ -167,6 +185,36 @@ impl page::Page<crate::pages::Message> for Page {
         self.randr_handle = Some((canceller, randr_handle));
 
         cosmic::task::batch(tasks)
+    }
+
+    fn subscription(
+        &self,
+        _core: &cosmic::Core,
+    ) -> cosmic::iced::Subscription<crate::pages::Message> {
+        use futures::StreamExt;
+        cosmic::iced::Subscription::run(|| {
+            stream::channel(
+                1,
+                |mut sender: futures::channel::mpsc::Sender<crate::pages::Message>| async move {
+                    let result: zbus::Result<()> = async {
+                        let conn = zbus::Connection::session().await?;
+                        let proxy = CompEiProxy::new(&conn).await?;
+                        // The first item is the current value
+                        let mut changes = proxy.receive_xwayland_session_apps_changed().await;
+                        while let Some(change) = changes.next().await {
+                            let apps = change.get().await?;
+                            let _ = sender.send(Message::XwaylandEiSession(apps).into()).await;
+                        }
+                        Ok(())
+                    }
+                    .await;
+                    if let Err(err) = result {
+                        error!(?err, "Failed to watch X11 input emulation session answers");
+                    }
+                    futures::future::pending::<()>().await;
+                },
+            )
+        })
     }
 
     fn on_leave(&mut self) -> Task<crate::pages::Message> {
@@ -300,6 +348,34 @@ impl Page {
                 self.comp_config_xwayland_ei_apps.remove(&app);
                 self.save_xwayland_ei_apps();
             }
+            Message::XwaylandEiSession(apps) => self.xwayland_ei_session = apps,
+            Message::RememberXwaylandEiSessionApp(app) => {
+                if let Some(&allowed) = self.xwayland_ei_session.get(&app) {
+                    let decision = if allowed {
+                        XwaylandEiDecision::Allow
+                    } else {
+                        XwaylandEiDecision::Deny
+                    };
+                    self.comp_config_xwayland_ei_apps.insert(app, decision);
+                    self.save_xwayland_ei_apps();
+                }
+            }
+            Message::ForgetXwaylandEiSessionApp(app) => {
+                return cosmic::Task::future(async move {
+                    let result: zbus::Result<()> = async {
+                        let conn = zbus::Connection::session().await?;
+                        CompEiProxy::new(&conn)
+                            .await?
+                            .forget_xwayland_app(&app)
+                            .await
+                    }
+                    .await;
+                    if let Err(err) = result {
+                        error!(?err, "Failed to forget X11 input emulation answer");
+                    }
+                })
+                .discard();
+            }
             Message::SetXwaylandPrimaryOutput(idx) => {
                 let mut task = tokio::process::Command::new("cosmic-randr");
                 task.arg("xwayland");
@@ -390,8 +466,12 @@ pub fn legacy_application_input_emulation() -> Section<crate::pages::Message> {
         allow_all = fl!("legacy-app-input-emulation", "allow-all");
         allow_all_desc = fl!("legacy-app-input-emulation", "allow-all-desc");
         remembered = fl!("legacy-app-input-emulation", "remembered");
+        remembered_desc = fl!("legacy-app-input-emulation", "remembered-desc");
         empty = fl!("legacy-app-input-emulation", "empty");
         remove = fl!("legacy-app-input-emulation", "remove");
+        session = fl!("legacy-app-input-emulation", "session");
+        session_desc = fl!("legacy-app-input-emulation", "session-desc");
+        remember = fl!("legacy-app-input-emulation", "remember");
     });
 
     Section::default()
@@ -412,7 +492,17 @@ pub fn legacy_application_input_emulation() -> Section<crate::pages::Message> {
                     ),
             );
 
-            let mut apps = settings::section().title(&descriptions[remembered]);
+            let header = |title, caption| {
+                widget::column::with_children(vec![
+                    text::heading(title).into(),
+                    text::caption(caption).into(),
+                ])
+                .spacing(spacing.space_xxxs)
+            };
+            let mut apps = settings::section().header(header(
+                &descriptions[remembered],
+                &descriptions[remembered_desc],
+            ));
             if page.comp_config_xwayland_ei_apps.is_empty() {
                 apps = apps.add(settings::item_row(vec![
                     text::body(&descriptions[empty]).into(),
@@ -446,11 +536,34 @@ pub fn legacy_application_input_emulation() -> Section<crate::pages::Message> {
                 apps = apps.add(settings::item(name.as_str(), controls));
             }
 
-            widget::column::with_capacity(4)
+            let mut session_apps = settings::section()
+                .header(header(&descriptions[session], &descriptions[session_desc]));
+            let mut names: Vec<_> = page.xwayland_ei_session.iter().collect();
+            names.sort_by_key(|(name, _)| *name);
+            for &(name, &allowed) in &names {
+                let label = &page.xwayland_ei_decision_labels[usize::from(!allowed)];
+                let remember = widget::button::text(&descriptions[remember])
+                    .on_press(Message::RememberXwaylandEiSessionApp(name.clone()));
+                let forget = widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))
+                    .extra_small()
+                    .tooltip(&descriptions[remove])
+                    .on_press(Message::ForgetXwaylandEiSessionApp(name.clone()));
+                let controls = widget::row::with_children(vec![
+                    text::body(label).into(),
+                    remember.into(),
+                    forget.into(),
+                ])
+                .spacing(spacing.space_xs)
+                .align_y(cosmic::iced::Alignment::Center);
+                session_apps = session_apps.add(settings::item(name.as_str(), controls));
+            }
+
+            widget::column::with_capacity(5)
                 .push(title)
                 .push(description)
                 .push(allow_all)
                 .push(apps)
+                .push_maybe((!names.is_empty()).then_some(session_apps))
                 .spacing(spacing.space_xxs)
                 .apply(Element::from)
                 .map(crate::pages::Message::LegacyApplications)
