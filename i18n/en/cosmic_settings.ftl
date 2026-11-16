@@ -1079,10 +1079,14 @@ legacy-app-input-emulation = Input emulation in X11 applications
     .allow-all = Allow all X11 applications without asking
     .allow-all-desc = Applications you denied below are still denied.
     .remembered = Remembered applications
+    .remembered-desc = These answers are kept after you log out.
     .empty = No remembered applications. Choose “Remember my choice” when an application asks, and it will appear here.
     .allow = Allow
     .deny = Deny
     .remove = Forget
+    .session = This session
+    .session-desc = These answers last until you log out. The application will ask again next time.
+    .remember = Remember
 
 legacy-app-scaling = X11 window system application scaling
     .scaled-gaming = Optimize for gaming and full-screen apps
