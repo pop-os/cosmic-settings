@@ -1400,7 +1400,7 @@ dependencies = [
 [[package]]
 name = "cosmic-comp-config"
 version = "1.0.0"
-source = "git+https://github.com/pop-os/cosmic-comp#0681eaf68324d2afd8cac175d1e10a22b7d34cdf"
+source = "git+https://github.com/hojjatabdollahi/cosmic-comp?branch=hojjat%2Fxwayland-ei-socket#6649279f5a1c0bb8365154432d91a62b1f4c3d39"
 dependencies = [
  "cosmic-config",
  "input",
