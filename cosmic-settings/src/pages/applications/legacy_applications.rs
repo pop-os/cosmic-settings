@@ -1,6 +1,7 @@
 // Copyright 2023 System76 <info@system76.com>
 // SPDX-License-Identifier: GPL-3.0-only
 
+use std::collections::HashMap;
 use std::process::ExitStatus;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -9,7 +10,10 @@ use cosmic::cosmic_config::{self, ConfigGet, ConfigSet};
 use cosmic::iced::stream;
 use cosmic::widget::{self, dropdown, settings, text};
 use cosmic::{Apply, Element, Task, surface};
-use cosmic_comp_config::{EavesdroppingKeyboardMode, XwaylandDescaling, XwaylandEavesdropping};
+use cosmic_comp_config::{
+    CosmicCompConfig, EavesdroppingKeyboardMode, XwaylandDescaling, XwaylandEavesdropping,
+    XwaylandEiDecision,
+};
 use cosmic_randr_shell::List;
 use cosmic_settings_page::{self as page, Section, section};
 use futures::SinkExt;
@@ -19,12 +23,16 @@ use tracing::error;
 
 #[derive(Clone, Debug)]
 pub enum Message {
+    CompConfigUpdate(Box<CosmicCompConfig>),
     RandrUpdate(Arc<Result<List, cosmic_randr_shell::Error>>),
     RandrResult(Arc<std::io::Result<ExitStatus>>),
     SetXwaylandDescaling(XwaylandDescaling),
     SetXwaylandKeyboardMode(EavesdroppingKeyboardMode),
     SetXwaylandMouseButtonMode(bool),
     SetXwaylandPrimaryOutput(usize),
+    SetXwaylandEiNoPrompt(bool),
+    SetXwaylandEiDecision(String, XwaylandEiDecision),
+    RemoveXwaylandEiApp(String),
     Surface(surface::Action<crate::app::Message>),
 }
 
@@ -42,7 +50,12 @@ pub struct Page {
     comp_config: cosmic_config::Config,
     comp_config_descale_xwayland: XwaylandDescaling,
     comp_config_xwayland_eavesdropping: XwaylandEavesdropping,
+    comp_config_xwayland_ei_no_prompt: bool,
+    comp_config_xwayland_ei_apps: HashMap<String, XwaylandEiDecision>,
+    xwayland_ei_decision_labels: [String; 2],
 }
+
+const EI_DECISIONS: [XwaylandEiDecision; 2] = [XwaylandEiDecision::Allow, XwaylandEiDecision::Deny];
 
 impl Default for Page {
     fn default() -> Self {
@@ -66,7 +79,7 @@ impl Default for Page {
             });
 
         let no_display = fl!("legacy-app-scaling", "no-display");
-        Self {
+        let mut page = Self {
             refresh_pending: Arc::new(AtomicBool::new(false)),
             randr_handle: None,
             output_options: vec![no_display],
@@ -74,7 +87,15 @@ impl Default for Page {
             comp_config,
             comp_config_descale_xwayland,
             comp_config_xwayland_eavesdropping,
-        }
+            comp_config_xwayland_ei_no_prompt: false,
+            comp_config_xwayland_ei_apps: HashMap::new(),
+            xwayland_ei_decision_labels: [
+                fl!("legacy-app-input-emulation", "allow"),
+                fl!("legacy-app-input-emulation", "deny"),
+            ],
+        };
+        page.reload_xwayland_ei();
+        page
     }
 }
 
@@ -85,6 +106,7 @@ impl page::Page<crate::pages::Message> for Page {
     ) -> Option<page::Content> {
         Some(vec![
             sections.insert(legacy_application_global_shortcuts()),
+            sections.insert(legacy_application_input_emulation()),
             sections.insert(legacy_application_scaling()),
         ])
     }
@@ -166,6 +188,36 @@ pub async fn on_enter() -> crate::pages::Message {
 impl page::AutoBind<crate::pages::Message> for Page {}
 
 impl Page {
+    fn reload_xwayland_ei(&mut self) {
+        self.comp_config_xwayland_ei_no_prompt = self
+            .comp_config
+            .get("xwayland_ei_no_prompt")
+            .unwrap_or_else(|err| {
+                if err.is_err() {
+                    error!(?err, "Failed to read config 'xwayland_ei_no_prompt'");
+                }
+                false
+            });
+        self.comp_config_xwayland_ei_apps = self
+            .comp_config
+            .get("xwayland_ei_apps")
+            .unwrap_or_else(|err| {
+                if err.is_err() {
+                    error!(?err, "Failed to read config 'xwayland_ei_apps'");
+                }
+                HashMap::new()
+            });
+    }
+
+    fn save_xwayland_ei_apps(&self) {
+        if let Err(err) = self
+            .comp_config
+            .set("xwayland_ei_apps", &self.comp_config_xwayland_ei_apps)
+        {
+            error!(?err, "Failed to set config 'xwayland_ei_apps'");
+        }
+    }
+
     pub fn update(&mut self, message: Message) -> Task<crate::app::Message> {
         match message {
             Message::RandrUpdate(randr) => {
@@ -229,6 +281,24 @@ impl Page {
                 ) {
                     error!(?err, "Failed to set config 'xwayland_eavesdropping'");
                 }
+            }
+            Message::CompConfigUpdate(comp_config) => {
+                self.comp_config_xwayland_ei_no_prompt = comp_config.xwayland_ei_no_prompt;
+                self.comp_config_xwayland_ei_apps = comp_config.xwayland_ei_apps;
+            }
+            Message::SetXwaylandEiNoPrompt(no_prompt) => {
+                self.comp_config_xwayland_ei_no_prompt = no_prompt;
+                if let Err(err) = self.comp_config.set("xwayland_ei_no_prompt", no_prompt) {
+                    error!(?err, "Failed to set config 'xwayland_ei_no_prompt'");
+                }
+            }
+            Message::SetXwaylandEiDecision(app, decision) => {
+                self.comp_config_xwayland_ei_apps.insert(app, decision);
+                self.save_xwayland_ei_apps();
+            }
+            Message::RemoveXwaylandEiApp(app) => {
+                self.comp_config_xwayland_ei_apps.remove(&app);
+                self.save_xwayland_ei_apps();
             }
             Message::SetXwaylandPrimaryOutput(idx) => {
                 let mut task = tokio::process::Command::new("cosmic-randr");
@@ -311,6 +381,79 @@ pub fn legacy_application_global_shortcuts() -> Section<crate::pages::Message> {
                 .spacing(cosmic::theme::spacing().space_xxs)
                 .apply(cosmic::Element::from)
                 .map(Into::into)
+        })
+}
+
+pub fn legacy_application_input_emulation() -> Section<crate::pages::Message> {
+    crate::slab!(descriptions {
+        desc = fl!("legacy-app-input-emulation", "desc");
+        allow_all = fl!("legacy-app-input-emulation", "allow-all");
+        allow_all_desc = fl!("legacy-app-input-emulation", "allow-all-desc");
+        remembered = fl!("legacy-app-input-emulation", "remembered");
+        empty = fl!("legacy-app-input-emulation", "empty");
+        remove = fl!("legacy-app-input-emulation", "remove");
+    });
+
+    Section::default()
+        .title(fl!("legacy-app-input-emulation"))
+        .descriptions(descriptions)
+        .view::<Page>(move |_binder, page, section| {
+            let spacing = cosmic::theme::spacing();
+            let descriptions = &section.descriptions;
+            let title = text::body(&section.title).font(cosmic::font::bold());
+            let description = text::body(&descriptions[desc]);
+
+            let allow_all = settings::section().add(
+                settings::item::builder(&descriptions[allow_all])
+                    .description(&descriptions[allow_all_desc])
+                    .toggler(
+                        page.comp_config_xwayland_ei_no_prompt,
+                        Message::SetXwaylandEiNoPrompt,
+                    ),
+            );
+
+            let mut apps = settings::section().title(&descriptions[remembered]);
+            if page.comp_config_xwayland_ei_apps.is_empty() {
+                apps = apps.add(settings::item_row(vec![
+                    text::body(&descriptions[empty]).into(),
+                ]));
+            }
+            // Sorted, so rows don't move around when the compositor saves a new app
+            let mut names: Vec<_> = page.comp_config_xwayland_ei_apps.iter().collect();
+            names.sort_by_key(|(name, _)| *name);
+            for (name, decision) in names {
+                let selected = EI_DECISIONS.iter().position(|d| d == decision);
+                let app = name.clone();
+                let decision = dropdown::popup_dropdown(
+                    &page.xwayland_ei_decision_labels,
+                    selected,
+                    move |i| Message::SetXwaylandEiDecision(app.clone(), EI_DECISIONS[i]),
+                    cosmic::iced::window::Id::RESERVED,
+                    Message::Surface,
+                    |a| {
+                        crate::app::Message::PageMessage(crate::pages::Message::LegacyApplications(
+                            a,
+                        ))
+                    },
+                );
+                let remove = widget::button::icon(widget::icon::from_name("edit-delete-symbolic"))
+                    .extra_small()
+                    .tooltip(&descriptions[remove])
+                    .on_press(Message::RemoveXwaylandEiApp(name.clone()));
+                let controls = widget::row::with_children(vec![decision.into(), remove.into()])
+                    .spacing(spacing.space_xs)
+                    .align_y(cosmic::iced::Alignment::Center);
+                apps = apps.add(settings::item(name.as_str(), controls));
+            }
+
+            widget::column::with_capacity(4)
+                .push(title)
+                .push(description)
+                .push(allow_all)
+                .push(apps)
+                .spacing(spacing.space_xxs)
+                .apply(Element::from)
+                .map(crate::pages::Message::LegacyApplications)
         })
 }
 
