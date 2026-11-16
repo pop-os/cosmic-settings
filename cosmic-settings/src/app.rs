@@ -861,6 +861,21 @@ impl cosmic::Application for SettingsApp {
                     );
                 }
 
+                #[cfg(feature = "page-legacy-applications")]
+                if let Some(page) = self
+                    .pages
+                    .page_mut::<applications::legacy_applications::Page>()
+                {
+                    tasks.push(
+                        page.update(
+                            applications::legacy_applications::Message::CompConfigUpdate(
+                                comp_config.clone(),
+                            ),
+                        )
+                        .map(Into::into),
+                    );
+                }
+
                 #[cfg(feature = "page-accessibility")]
                 if let Some(page) = self.pages.page_mut::<accessibility::magnifier::Page>() {
                     tasks.push(
