@@ -1716,7 +1716,6 @@ version = "1.12.0"
 dependencies = [
  "cosmic-bluez-zbus",
  "futures",
- "iced_futures",
  "tokio",
  "tracing",
  "zbus 6.5.0",
