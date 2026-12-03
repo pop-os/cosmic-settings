@@ -1,10 +1,10 @@
-use cosmic::app::ContextDrawer;
 use cosmic::cosmic_theme::palette::WithAlpha;
 use cosmic::iced::clipboard::dnd::{
     DndAction, DndDestinationRectangle, DndEvent, OfferEvent, SourceEvent,
 };
 use cosmic::iced::clipboard::mime::AsMimeTypes;
 use cosmic::iced::id::Internal;
+use cosmic::widget::ContextDrawer;
 
 use cosmic::iced;
 use cosmic::iced::core::clipboard::IconSurface;
@@ -128,8 +128,8 @@ impl page::Page<crate::pages::Message> for Page {
         Some(content)
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, pages::Message>> {
-        Some(match self.context {
+    fn context_drawer(&self) -> ContextDrawer<'_, pages::Message> {
+        match self.context {
             Some(ContextDrawerVariant::AddApplet) => {
                 let search_input = text_input::search_input(fl!("search-applets"), &self.search)
                     .on_input(Message::Search)
@@ -138,15 +138,15 @@ impl page::Page<crate::pages::Message> for Page {
                     .apply(Element::from)
                     .map(crate::pages::Message::PanelApplet);
 
-                cosmic::app::context_drawer(
+                cosmic::widget::context_drawer(
                     self.add_applet_view(crate::pages::Message::PanelApplet),
                     crate::pages::Message::CloseContextDrawer,
                 )
                 .title(fl!("add-applet"))
                 .header(search_input)
             }
-            None => return None,
-        })
+            None => cosmic::widget::context_drawer_disabled(),
+        }
     }
 
     fn on_enter(&mut self) -> Task<crate::pages::Message> {

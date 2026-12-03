@@ -1,14 +1,13 @@
 // Copyright 2024 System76 <info@system76.com>
 // SPDX-License-Identifier: GPL-3.0-only
 
-use cosmic::app::ContextDrawer;
 use cosmic::cosmic_config::ConfigSet;
 use cosmic::cosmic_theme::Roundness;
 use cosmic::cosmic_theme::palette::{FromColor, Hsv, Srgb};
 use cosmic::iced::core::{Alignment, Length};
 use cosmic::widget::color_picker::ColorPickerUpdate;
 use cosmic::widget::text_input::focus;
-use cosmic::widget::{button, container, icon, settings, text};
+use cosmic::widget::{ContextDrawer, button, container, icon, settings, text};
 use cosmic::{Apply, Element, Task, task};
 use cosmic_settings_page::{self as page, Section, section};
 use cosmic_theme_bundle_config::Mode;
@@ -443,7 +442,7 @@ impl page::Page<crate::pages::Message> for Page {
         })
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         self.drawer
             .context_drawer(self.context_view, crate::pages::Message::AppearanceTheme)
     }
