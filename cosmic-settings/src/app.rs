@@ -904,7 +904,7 @@ impl cosmic::Application for SettingsApp {
                 return cosmic::command::set_theme(t);
             }
             Message::OpenContextDrawer(page) => {
-                self.core.window.show_context = true;
+                self.set_show_context(true);
                 self.active_context_page = Some(page);
             }
             Message::WallpaperPage(mode) => {
@@ -962,22 +962,18 @@ impl cosmic::Application for SettingsApp {
     }
 
     fn context_drawer(&self) -> Option<ContextDrawer<'_, Message>> {
-        if self.core.window.show_context {
-            self.active_context_page.and_then(|context_page| {
-                self.pages.context_drawer(context_page).map(|cd| {
-                    let cd = cd.map(Message::from);
+        self.active_context_page.and_then(|context_page| {
+            self.pages.context_drawer(context_page).map(|cd| {
+                let cd = cd.map(Message::from);
 
-                    // TODO: The page should handle this?
-                    if let Some(title) = self.context_title.as_ref() {
-                        cd.title(title)
-                    } else {
-                        cd
-                    }
-                })
+                // TODO: The page should handle this?
+                if let Some(title) = self.context_title.as_ref() {
+                    cd.title(title)
+                } else {
+                    cd
+                }
             })
-        } else {
-            None
-        }
+        })
     }
 
     fn dialog(&self) -> Option<Element<'_, Self::Message>> {
@@ -1071,8 +1067,7 @@ impl SettingsApp {
     }
 
     fn close_context_drawer(&mut self) -> Task<Message> {
-        self.core.window.show_context = false;
-        self.active_context_page = None;
+        self.set_show_context(false);
         self.pages
             .on_context_drawer_close(self.active_page)
             .unwrap_or(iced::Task::none())
