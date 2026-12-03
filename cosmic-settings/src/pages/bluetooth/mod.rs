@@ -115,7 +115,7 @@ impl Model {
 
         if adapter.enabled == Active::Enabled && adapter.scanning == Active::Disabled {
             adapter.scanning = Active::Enabling;
-            return Some(start_discovery(connection, path));
+            return Some(search(connection, path));
         }
 
         None
@@ -233,7 +233,7 @@ impl page::Page<crate::pages::Message> for Page {
             // Execute within task to ensure it completes before the app exits.
             task = Task::future(async move {
                 for (path, _) in adapters {
-                    stop_discovery(connection.clone(), path.clone()).await;
+                    stop_search(connection.clone(), path).await;
                 }
                 _ = agent::unregister(connection).await;
             })
@@ -961,6 +961,22 @@ impl Page {
 
         cosmic::Task::none()
     }
+}
+
+async fn search(connection: zbus::Connection, path: OwnedObjectPath) -> Event {
+    let discovery = start_discovery(connection.clone(), path.clone()).await;
+    let visibility = set_visible(connection, path, true).await;
+
+    if matches!(discovery, Event::Ok) {
+        visibility
+    } else {
+        discovery
+    }
+}
+
+async fn stop_search(connection: zbus::Connection, path: OwnedObjectPath) {
+    stop_discovery(connection.clone(), path.clone()).await;
+    set_visible(connection, path, false).await;
 }
 
 fn status() -> Section<crate::pages::Message> {

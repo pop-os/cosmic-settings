@@ -139,9 +139,6 @@ pub async fn start_discovery(connection: zbus::Connection, adapter_path: OwnedOb
         tracing::debug!("Starting discovery");
         let result = async {
             tracing::debug!("Starting discovery");
-            // We don't seem to be able to use join here as it seem to lead to some kind of race condition and not start scanning occasionally
-            adapter.set_pairable(true).await?;
-            adapter.set_discoverable(true).await?;
             if adapter.discovering().await? {
                 return Ok(());
             }
@@ -178,10 +175,6 @@ pub async fn stop_discovery(connection: zbus::Connection, adapter_path: OwnedObj
         tracing::debug!("Stopping discovery");
         let result = async {
             tracing::debug!("Stopping discovery");
-
-            // We don't seem to be able to use join here as it seem to lead to some kind of race condition and not stop scanning occasionally
-            adapter.set_pairable(false).await?;
-            adapter.set_discoverable(false).await?;
             if adapter.discovering().await? {
                 adapter.stop_discovery().await
             } else {
@@ -201,6 +194,42 @@ pub async fn stop_discovery(connection: zbus::Connection, adapter_path: OwnedObj
             }
             Err(why) => {
                 tracing::warn!("Unable to stop bluetooth scanning: {why}");
+                tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                attempt += 1;
+            }
+        }
+    }
+}
+
+pub async fn set_visible(
+    connection: zbus::Connection,
+    adapter_path: OwnedObjectPath,
+    visible: bool,
+) -> Event {
+    let adapter = match proxy(&connection, adapter_path).await {
+        Ok(adapter) => adapter,
+        Err(why) => return Event::DBusError(why),
+    };
+
+    let mut attempt = 1;
+    loop {
+        let result: zbus::Result<()> = async {
+            adapter.set_pairable(visible).await?;
+            if adapter.discoverable().await? != visible {
+                adapter.set_discoverable(visible).await?;
+            }
+            Ok(())
+        }
+        .await;
+
+        match result {
+            Ok(()) => return Event::Ok,
+            Err(why) if attempt == ATTEMPTS => {
+                tracing::warn!("Unable to change the adapter visibility: {why}");
+                return Event::DBusError(why);
+            }
+            Err(why) => {
+                tracing::warn!("Unable to change the adapter visibility: {why}");
                 tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
                 attempt += 1;
             }
@@ -235,15 +264,7 @@ pub async fn change_adapter_status(
 
     let mut attempt = 1;
     loop {
-        let result: zbus::Result<()> = async {
-            adapter.set_powered(active).await?;
-            if active {
-                adapter.set_discoverable(true).await?;
-            }
-            Ok(())
-        }
-        .await;
-        match result {
+        match adapter.set_powered(active).await {
             Ok(()) => return Event::Ok,
             Err(why) if attempt == ATTEMPTS => {
                 tracing::error!("Failed to change the adapter state: {why}");
