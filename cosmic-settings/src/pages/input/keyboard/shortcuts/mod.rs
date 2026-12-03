@@ -13,10 +13,9 @@ pub mod nav;
 pub mod system;
 pub mod tiling;
 
-use cosmic::app::ContextDrawer;
 use cosmic::iced::Length;
 use cosmic::widget::list::ListButton;
-use cosmic::widget::{self, settings, text};
+use cosmic::widget::{self, ContextDrawer, settings, text};
 use cosmic::{Apply, Element, Task};
 use cosmic_config::ConfigGet;
 use cosmic_settings_config::Binding;
@@ -129,9 +128,9 @@ impl page::Page<crate::pages::Message> for Page {
             .description(fl!("keyboard-shortcuts", "desc"))
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         if self.search_model.shortcut_models.is_empty() {
-            None
+            cosmic::widget::context_drawer_disabled()
         } else {
             self.search_model.context_drawer(|msg| {
                 crate::pages::Message::KeyboardShortcuts(Message::SearchShortcut(msg))

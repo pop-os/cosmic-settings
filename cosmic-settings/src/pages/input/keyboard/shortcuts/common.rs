@@ -1,14 +1,13 @@
 // Copyright 2024 System76 <info@system76.com>
 // SPDX-License-Identifier: GPL-3.0-only
 
-use cosmic::app::ContextDrawer;
 use cosmic::iced::event::listen_with;
 use cosmic::iced::keyboard::key::Named;
 use cosmic::iced::keyboard::{Key, Location, Modifiers};
 use cosmic::iced::platform_specific::shell::wayland::commands::keyboard_shortcuts_inhibit;
 use cosmic::iced::platform_specific::shell::wayland::keymap;
 use cosmic::iced::{self, Alignment, Length};
-use cosmic::widget::{self, button, icon, list, settings, text};
+use cosmic::widget::{self, ContextDrawer, button, icon, list, settings, text};
 use cosmic::{Apply, Element, Task, theme};
 use cosmic_config::{ConfigGet, ConfigSet};
 use cosmic_settings_config::shortcuts::{self, Action, Binding, Shortcuts};
@@ -184,21 +183,23 @@ impl Model {
     pub(super) fn context_drawer(
         &self,
         apply: fn(ShortcutMessage) -> crate::pages::Message,
-    ) -> Option<ContextDrawer<'_, crate::pages::Message>> {
-        self.shortcut_context.as_ref().map(|id| {
-            cosmic::app::context_drawer(
-                context_drawer(
-                    &self.shortcut_title,
-                    &self.shortcut_models,
-                    self.editing,
-                    self.add_keybindings_button_id.clone(),
-                    *id,
-                    self.custom,
-                )
-                .map(apply),
-                crate::pages::Message::CloseContextDrawer,
+    ) -> ContextDrawer<'_, crate::pages::Message> {
+        let Some(id) = self.shortcut_context.as_ref() else {
+            return cosmic::widget::context_drawer_disabled();
+        };
+
+        cosmic::widget::context_drawer(
+            context_drawer(
+                &self.shortcut_title,
+                &self.shortcut_models,
+                self.editing,
+                self.add_keybindings_button_id.clone(),
+                *id,
+                self.custom,
             )
-        })
+            .map(apply),
+            crate::pages::Message::CloseContextDrawer,
+        )
     }
 
     pub(super) fn dialog(&self) -> Option<Element<'_, ShortcutMessage>> {

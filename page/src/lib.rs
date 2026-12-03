@@ -5,8 +5,8 @@ mod binder;
 pub use binder::{AutoBind, Binder};
 
 mod insert;
-use cosmic::app::ContextDrawer;
 use cosmic::iced::Subscription;
+use cosmic::widget::ContextDrawer;
 use cosmic::{Element, Task};
 use downcast_rs::{Downcast, impl_downcast};
 pub use insert::Insert;
@@ -43,8 +43,8 @@ pub trait Page<Message: Clone + 'static>: Downcast {
     /// Display a context drawer for the page.
     #[must_use]
     #[inline]
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, Message>> {
-        None
+    fn context_drawer(&self) -> ContextDrawer<'_, Message> {
+        cosmic::widget::context_drawer_disabled()
     }
 
     /// Set a custom page header

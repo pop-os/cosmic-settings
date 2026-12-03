@@ -5,13 +5,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, LazyLock};
 
 use anyhow::Context;
-use cosmic::app::ContextDrawer;
 use cosmic::iced::core::text::Wrapping;
 use cosmic::iced::widget::operation::focus_next;
 use cosmic::iced::{Alignment, Length};
 use cosmic::widget::space::horizontal;
 use cosmic::widget::text_input::focus;
-use cosmic::widget::{self, column, icon};
+use cosmic::widget::{self, ContextDrawer, column, icon};
 use cosmic::{Apply, Element, Task, task};
 use cosmic_settings_page::{self as page, Section, section};
 use futures::{SinkExt, StreamExt};
@@ -235,8 +234,10 @@ impl page::Page<crate::pages::Message> for Page {
         })
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
-        let drawer = self.qr_drawer.as_ref()?;
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
+        let Some(drawer) = self.qr_drawer.as_ref() else {
+            return cosmic::widget::context_drawer_disabled();
+        };
         let spacing = cosmic::theme::spacing();
 
         let qr_section = if let Some(ref qr_data) = self.qr_code_data {
@@ -266,15 +267,13 @@ impl page::Page<crate::pages::Message> for Page {
             .push(description)
             .push(info_items);
 
-        Some(
-            cosmic::app::context_drawer(
-                content
-                    .apply(Element::from)
-                    .map(crate::pages::Message::WiFi),
-                crate::pages::Message::CloseContextDrawer,
-            )
-            .title(fl!("share")),
+        cosmic::widget::context_drawer(
+            content
+                .apply(Element::from)
+                .map(crate::pages::Message::WiFi),
+            crate::pages::Message::CloseContextDrawer,
         )
+        .title(fl!("share"))
     }
 
     fn header_view(&self) -> Option<cosmic::Element<'_, crate::pages::Message>> {
