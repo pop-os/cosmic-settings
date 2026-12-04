@@ -174,6 +174,7 @@ impl Page {
                         let output_options_selected = outputs
                             .outputs
                             .values()
+                            .filter(|o| o.xwayland_primary.is_some())
                             .position(|o| o.xwayland_primary.is_some_and(std::convert::identity))
                             .map(|x| x + 1)
                             .unwrap_or(0);
@@ -235,8 +236,10 @@ impl Page {
                 task.arg("xwayland");
                 if idx == 0 {
                     task.arg("--no-primary");
+                } else if let Some(output) = self.output_options.get(idx) {
+                    task.arg("--primary").arg(output);
                 } else {
-                    task.arg("--primary").arg(&self.output_options[idx]);
+                    return Task::none();
                 }
 
                 return cosmic::task::future(async move {
