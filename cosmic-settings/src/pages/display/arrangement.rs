@@ -6,17 +6,23 @@ use cosmic::iced::core::renderer::Quad;
 use cosmic::iced::core::widget::{Tree, tree};
 use cosmic::iced::core::{
     self as core, Border, Clipboard, Element, Layout, Length, Point, Rectangle,
-    Renderer as IcedRenderer, Shell, Size, Widget, alignment, layout, mouse, renderer, text, touch,
+    Renderer as IcedRenderer, Shell, Size, Widget, alignment, keyboard, layout, mouse, renderer,
+    text, touch, window,
 };
 use cosmic::widget::segmented_button::{self, SingleSelectModel};
 use cosmic_randr_shell::{self as randr, OutputKey};
 use randr::Transform;
+use std::time::{Duration, Instant};
 
 const UNIT_PIXELS: f32 = 12.0;
 const VERTICAL_OVERHEAD: f32 = 1.5;
 const VERTICAL_DISPLAY_OVERHEAD: f32 = 4.0;
+/// Dropped this close (canvas px) to the snapped spot, a display snaps to the edge;
+/// further away it stays where it was dropped.
+const SNAP_DISTANCE: f32 = 24.0;
 
-pub type OnPlacementFunc<Message> = Box<dyn Fn(OutputKey, i32, i32) -> Message>;
+/// Placement of a dragged display, by connector name (see `State::dragging`).
+pub type OnPlacementFunc<Message> = Box<dyn Fn(String, i32, i32) -> Message>;
 pub type OnSelectFunc<Message> = Box<dyn Fn(segmented_button::Entity) -> Message>;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -62,7 +68,7 @@ impl<'a, Message> Arrangement<'a, Message> {
 
     pub fn on_placement(
         mut self,
-        on_placement: impl Fn(OutputKey, i32, i32) -> Message + 'static,
+        on_placement: impl Fn(String, i32, i32) -> Message + 'static,
     ) -> Self {
         self.on_placement = Some(Box::new(on_placement));
         self
@@ -138,13 +144,23 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
 
         let state = tree.state.downcast_mut::<State>();
 
-        state.max_dimensions = (
-            max_dimensions.0 as f32 / UNIT_PIXELS,
-            total_height as f32 / UNIT_PIXELS,
-        );
+        // Scale: by default the whole arrangement fits the visible width (the fixed 1:12
+        // scale put a many-screen layout far off the edge, with no way to see it all).
+        // Never larger than the original 1:12. Ctrl+scroll over it, or the -/+ buttons
+        // (hold to keep zooming), zoom in; Home fits it all again.
+        let natural_w = (max_dimensions.0 as f32 * 2.0) + display_area.0 as f32;
+        let fit = if state.viewport_w > 100.0 {
+            natural_w / (state.viewport_w - 24.0)
+        } else {
+            UNIT_PIXELS
+        };
+        state.unit = (fit.max(UNIT_PIXELS) / state.zoom.max(1.0)).max(2.0);
+        let unit = state.unit;
 
-        let width = ((max_dimensions.0 as f32 * 2.0) as i32 + display_area.0) as f32 / UNIT_PIXELS;
-        let height = total_height as f32 * VERTICAL_OVERHEAD / UNIT_PIXELS;
+        state.max_dimensions = (max_dimensions.0 as f32 / unit, total_height as f32 / unit);
+
+        let width = natural_w / unit;
+        let height = total_height as f32 * VERTICAL_OVERHEAD / unit;
 
         let limits = limits
             .width(Length::Fixed(width))
@@ -168,33 +184,123 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
     ) {
         let bounds = layout.bounds();
 
+        {
+            let state = tree.state.downcast_mut::<State>();
+            // The scroller shrinks to the content, so the visible width only says how much
+            // room there is when the content overflows it (or when more room appears).
+            // Refitting to a width that merely equals the content would shrink it every pass.
+            let overflow = bounds.width > viewport.width + 1.0;
+            if (overflow && (viewport.width - state.viewport_w).abs() > 1.0)
+                || viewport.width > state.viewport_w + 1.0
+            {
+                state.viewport_w = viewport.width;
+                shell.invalidate_layout();
+                shell.request_redraw();
+            }
+        }
+
         match event {
+            core::Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
+                tree.state.downcast_mut::<State>().ctrl = modifiers.control();
+            }
+
+            // Hold-to-zoom: while a +/- button is held, step the zoom every frame after a
+            // short delay, like a key repeat.
+            core::Event::Window(window::Event::RedrawRequested(now)) => {
+                let state = tree.state.downcast_mut::<State>();
+                if let Some((zoom_in, next)) = state.holding {
+                    if *now >= next {
+                        state.zoom =
+                            (state.zoom * if zoom_in { 1.06 } else { 1.0 / 1.06 }).clamp(1.0, 8.0);
+                        state.holding = Some((zoom_in, *now + Duration::from_millis(30)));
+                        shell.invalidate_layout();
+                    }
+                    shell.request_redraw();
+                }
+            }
+
+            core::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
+                // Ctrl+scroll over the arrangement zooms it; plain scroll scrolls the page.
+                let state = tree.state.downcast_mut::<State>();
+                if state.ctrl && cursor.position_over(*viewport).is_some() && cursor.is_over(bounds)
+                {
+                    let steps = match delta {
+                        mouse::ScrollDelta::Lines { y, .. } => *y,
+                        mouse::ScrollDelta::Pixels { y, .. } => *y / 40.0,
+                    };
+                    state.zoom = (state.zoom * 1.15f32.powf(steps)).clamp(1.0, 8.0);
+                    shell.invalidate_layout();
+                    shell.request_redraw();
+                    shell.capture_event();
+                }
+            }
+
             core::Event::Mouse(mouse::Event::CursorMoved { position, .. })
             | core::Event::Touch(touch::Event::FingerMoved { position, .. }) => {
                 let state = tree.state.downcast_mut::<State>();
 
-                if let Some((output_key, region)) = state.dragging.as_mut() {
-                    if let Some(ref mut on_pan) = self.on_pan {
-                        if bounds.x + viewport.width - 150.0 < position.x {
+                // The list may have been reloaded since the drag began (keys are reassigned),
+                // so find the dragged display by name; drop the drag if it is gone.
+                if let Some((name, _)) = &state.dragging
+                    && output_key_for(self.list, name).is_none()
+                {
+                    state.dragging = None;
+                }
+                if let Some((name, region)) = state.dragging.as_mut() {
+                    let output_key = output_key_for(self.list, name).unwrap();
+                    // Pan only when the arrangement is wider than what is visible, and measure
+                    // the edges from the visible area: measured from the widget's own x (which
+                    // goes negative once scrolled), every drag step panned again and the
+                    // screens slid away under the pointer.
+                    if let Some(ref mut on_pan) = self.on_pan
+                        && bounds.width > viewport.width + 1.0
+                    {
+                        if viewport.x + viewport.width - 60.0 < position.x {
                             shell.publish(on_pan(Pan::Right));
-                        } else if bounds.x + 150.0 > position.x {
+                        } else if viewport.x + 60.0 > position.x {
                             shell.publish(on_pan(Pan::Left));
                         }
                     }
 
                     if let Some(inner_position) = cursor.position() {
+                        // The display follows the pointer freely while dragged; `region` is
+                        // where it will snap to on release (shown as an outline), so a display
+                        // can be pulled away from an edge instead of being held against it.
+                        state.free = Some(Rectangle {
+                            x: inner_position.x - state.offset.0,
+                            y: inner_position.y - state.offset.1,
+                            ..*region
+                        });
                         update_dragged_region(
                             self.tab_model,
                             self.list,
                             &bounds,
-                            *output_key,
+                            output_key,
                             region,
                             state.max_dimensions,
+                            state.unit,
                             (
                                 inner_position.x - state.offset.0,
                                 inner_position.y - state.offset.1,
                             ),
                         );
+
+                        // Where it lands on release: the snapped spot when dropped close
+                        // to an edge, else exactly where it was dropped (if that overlaps
+                        // nothing).
+                        if let Some(free) = state.free {
+                            let near = (free.x - region.x).abs().max((free.y - region.y).abs())
+                                <= SNAP_DISTANCE;
+                            let clear = display_regions(
+                                self.tab_model,
+                                self.list,
+                                &bounds,
+                                state.max_dimensions,
+                                state.unit,
+                            )
+                            .all(|(k, r)| k == output_key || !r.intersects(&free));
+                            state.landing = Some(if near || !clear { *region } else { free });
+                        }
 
                         shell.capture_event();
                         shell.request_redraw();
@@ -206,16 +312,41 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
             | core::Event::Touch(touch::Event::FingerPressed { .. }) => {
                 if let Some(position) = cursor.position() {
                     let state = tree.state.downcast_mut::<State>();
+                    // Zoom buttons in the visible top-right corner: -, +, fit.
+                    for (i, button) in zoom_buttons(&bounds, viewport).iter().enumerate() {
+                        if button.contains(position) {
+                            // One step now; holding keeps zooming after 350 ms.
+                            state.zoom = match i {
+                                0 => state.zoom / 1.25,
+                                1 => state.zoom * 1.25,
+                                _ => 1.0,
+                            }
+                            .clamp(1.0, 8.0);
+                            state.holding = (i < 2)
+                                .then(|| (i == 1, Instant::now() + Duration::from_millis(350)));
+                            shell.invalidate_layout();
+                            shell.request_redraw();
+                            shell.capture_event();
+                            return;
+                        }
+                    }
                     if let Some((output_key, output_region)) = display_region_hovers(
                         self.tab_model,
                         self.list,
                         &bounds,
                         state.max_dimensions,
+                        state.unit,
                         position,
                     ) {
                         state.drag_from = position;
                         state.offset = (position.x - output_region.x, position.y - output_region.y);
-                        state.dragging = Some((output_key, output_region));
+                        let name = self
+                            .list
+                            .outputs
+                            .get(output_key)
+                            .map(|o| o.name.clone())
+                            .unwrap_or_default();
+                        state.dragging = Some((name, output_region));
                         shell.capture_event();
                     }
                 }
@@ -224,7 +355,18 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
             core::Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
             | core::Event::Touch(touch::Event::FingerLifted { .. }) => {
                 let state = tree.state.downcast_mut::<State>();
-                if let Some((output_key, region)) = state.dragging.take() {
+                if state.holding.take().is_some() {
+                    shell.capture_event();
+                    return;
+                }
+                state.free = None;
+                let landing = state.landing.take();
+                if let Some((name, region)) = state.dragging.take() {
+                    let region = landing.unwrap_or(region);
+                    let Some(output_key) = output_key_for(self.list, &name) else {
+                        shell.capture_event();
+                        return;
+                    };
                     if let Some(position) = cursor.position()
                         && position.distance(state.drag_from) < 4.0
                     {
@@ -244,13 +386,13 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
 
                     if let Some(ref on_placement) = self.on_placement {
                         shell.publish(on_placement(
-                            output_key,
-                            ((region.x - state.max_dimensions.0 - bounds.x) * UNIT_PIXELS).round()
+                            name,
+                            ((region.x - state.max_dimensions.0 - bounds.x) * state.unit).round()
                                 as i32,
                             ((region.y
                                 - (state.max_dimensions.1 / VERTICAL_DISPLAY_OVERHEAD)
                                 - bounds.y)
-                                * UNIT_PIXELS)
+                                * state.unit)
                                 .round() as i32,
                         ));
                     }
@@ -274,9 +416,13 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
 
-        for (_output_key, region) in
-            display_regions(self.tab_model, self.list, &bounds, state.max_dimensions)
-        {
+        for (_output_key, region) in display_regions(
+            self.tab_model,
+            self.list,
+            &bounds,
+            state.max_dimensions,
+            state.unit,
+        ) {
             if cursor.is_over(region) {
                 return mouse::Interaction::Grab;
             }
@@ -305,13 +451,38 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
 
         let active_key = self.tab_model.active_data::<OutputKey>();
 
-        for (id, (output_key, mut region)) in
-            display_regions(self.tab_model, self.list, &bounds, state.max_dimensions).enumerate()
+        for (id, (output_key, mut region)) in display_regions(
+            self.tab_model,
+            self.list,
+            &bounds,
+            state.max_dimensions,
+            state.unit,
+        )
+        .enumerate()
         {
             // If the output is being dragged, show its dragged position instead.
-            if let Some((dragged_key, dragged_region)) = state.dragging
-                && dragged_key == output_key
+            if let Some((dragged_name, dragged_region)) = &state.dragging
+                && self
+                    .list
+                    .outputs
+                    .get(output_key)
+                    .is_some_and(|o| &o.name == dragged_name)
             {
+                // Outline where it will land, then draw the display itself under the pointer.
+                renderer.fill_quad(
+                    Quad {
+                        bounds: state.landing.unwrap_or(*dragged_region),
+                        border: Border {
+                            color: cosmic_theme.accent_color().into(),
+                            radius: 4.0.into(),
+                            width: 2.0,
+                        },
+                        shadow: Default::default(),
+                        snap: true,
+                    },
+                    core::Background::Color(core::Color::TRANSPARENT),
+                );
+                let dragged_region = state.free.unwrap_or(*dragged_region);
                 region = dragged_region;
             }
 
@@ -380,7 +551,68 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
                 *viewport,
             );
         }
+
+        // Zoom buttons, drawn last so they sit above the displays.
+        for (button, label) in zoom_buttons(&bounds, viewport)
+            .iter()
+            .zip(["\u{2212}", "+", "Home"])
+        {
+            renderer.fill_quad(
+                Quad {
+                    bounds: *button,
+                    border: Border {
+                        color: border_color.into(),
+                        radius: 8.0.into(),
+                        width: 1.0,
+                    },
+                    shadow: Default::default(),
+                    snap: true,
+                },
+                core::Background::Color(cosmic_theme.palette.neutral_2.into()),
+            );
+            core::text::Renderer::fill_text(
+                renderer,
+                core::Text {
+                    content: label.to_string(),
+                    size: core::Pixels(if label == "Home" { 13.0 } else { 18.0 }),
+                    line_height: core::text::LineHeight::Relative(1.0),
+                    font: cosmic::font::bold(),
+                    bounds: button.size(),
+                    align_x: text::Alignment::Center,
+                    align_y: alignment::Vertical::Center,
+                    shaping: text::Shaping::Basic,
+                    wrapping: text::Wrapping::None,
+                    ellipsize: text::Ellipsize::None,
+                },
+                Point {
+                    x: button.center_x(),
+                    y: button.center_y(),
+                },
+                cosmic_theme.palette.neutral_10.into(),
+                *viewport,
+            );
+        }
     }
+}
+
+/// The zoom buttons (-, +, home) in the top-right corner of the visible part of the
+/// arrangement, so they stay in view when it is zoomed and scrolled.
+fn zoom_buttons(bounds: &Rectangle, viewport: &Rectangle) -> [Rectangle; 3] {
+    let (h, gap) = (28.0, 6.0);
+    let widths = [34.0f32, 34.0, 52.0];
+    let right = viewport.x + viewport.width.min(bounds.width) - 8.0;
+    let y = bounds.y.max(viewport.y) + 8.0;
+    let mut x = right - widths.iter().sum::<f32>() - gap * 2.0;
+    widths.map(|w| {
+        let r = Rectangle {
+            x,
+            y,
+            width: w,
+            height: h,
+        };
+        x += w + gap;
+        r
+    })
 }
 
 impl<'a, Message: 'static + Clone> From<Arrangement<'a, Message>> for cosmic::Element<'a, Message> {
@@ -389,12 +621,53 @@ impl<'a, Message: 'static + Clone> From<Arrangement<'a, Message>> for cosmic::El
     }
 }
 
-#[derive(Default)]
 struct State {
     drag_from: Point,
-    dragging: Option<(OutputKey, Rectangle)>,
+    /// The display being dragged, by connector name. Not by `OutputKey`: the page reloads
+    /// its list after every display change and the keys are handed out again, so a key
+    /// kept across a reload pointed at another display, and that one got moved.
+    dragging: Option<(String, Rectangle)>,
+    /// Where the dragged display is drawn: under the pointer, unsnapped.
+    free: Option<Rectangle>,
+    /// Where the dragged display lands on release (snapped near an edge, else free).
+    landing: Option<Rectangle>,
     offset: (f32, f32),
     max_dimensions: (f32, f32),
+    /// Desktop pixels per canvas pixel (was the constant UNIT_PIXELS).
+    unit: f32,
+    /// Width of the visible area, for fitting the arrangement into it.
+    viewport_w: f32,
+    /// Zoom factor (Ctrl+scroll over the arrangement, or the -/+ buttons), 1 = all in view.
+    zoom: f32,
+    ctrl: bool,
+    /// A -/+ button held down: zooming in?, and when the next step is due.
+    holding: Option<(bool, Instant)>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            drag_from: Point::default(),
+            dragging: None,
+            free: None,
+            landing: None,
+            offset: (0.0, 0.0),
+            max_dimensions: (0.0, 0.0),
+            unit: UNIT_PIXELS,
+            viewport_w: 0.0,
+            zoom: 1.0,
+            ctrl: false,
+            holding: None,
+        }
+    }
+}
+
+/// The current key of the display with this connector name.
+fn output_key_for(list: &randr::List, name: &str) -> Option<OutputKey> {
+    list.outputs
+        .iter()
+        .find(|(_, o)| o.name == name)
+        .map(|(k, _)| k)
 }
 
 /// Iteratively calculate display regions for each display output in the list.
@@ -403,6 +676,7 @@ fn display_regions<'a>(
     list: &'a randr::List,
     bounds: &'a Rectangle,
     max_dimensions: (f32, f32),
+    unit: f32,
 ) -> impl Iterator<Item = (OutputKey, Rectangle)> + 'a {
     model
         .iter()
@@ -419,8 +693,8 @@ fn display_regions<'a>(
             let mode = list.modes.get(mode_key)?;
 
             let (mut width, mut height) = (
-                (mode.size.0 as f32 / output.scale as f32) / UNIT_PIXELS,
-                (mode.size.1 as f32 / output.scale as f32) / UNIT_PIXELS,
+                (mode.size.0 as f32 / output.scale as f32) / unit,
+                (mode.size.1 as f32 / output.scale as f32) / unit,
             );
 
             (width, height) = if output.transform.is_none_or(is_landscape) {
@@ -434,10 +708,10 @@ fn display_regions<'a>(
                 Rectangle {
                     width,
                     height,
-                    x: max_dimensions.0 + bounds.x + (output.position.0 as f32) / UNIT_PIXELS,
+                    x: max_dimensions.0 + bounds.x + (output.position.0 as f32) / unit,
                     y: (max_dimensions.1 / VERTICAL_DISPLAY_OVERHEAD)
                         + bounds.y
-                        + (output.position.1 as f32) / UNIT_PIXELS,
+                        + (output.position.1 as f32) / unit,
                 },
             ))
         })
@@ -448,15 +722,16 @@ fn display_region_hovers(
     list: &randr::List,
     bounds: &Rectangle,
     max_dimensions: (f32, f32),
+    unit: f32,
     point: Point,
 ) -> Option<(OutputKey, Rectangle)> {
-    for (output_key, region) in display_regions(model, list, bounds, max_dimensions) {
-        if region.contains(point) {
-            return Some((output_key, region));
-        }
-    }
-
-    None
+    // Topmost first: displays are drawn in this order, so a later one covers an earlier one
+    // where they meet, and the click belongs to the one that is visible there.
+    let regions: Vec<_> = display_regions(model, list, bounds, max_dimensions, unit).collect();
+    regions
+        .into_iter()
+        .rev()
+        .find(|(_, region)| region.contains(point))
 }
 
 /// Updates a display's region, preventing coordinates from overlapping with existing displays.
@@ -467,6 +742,7 @@ fn update_dragged_region(
     output: OutputKey,
     region: &mut Rectangle,
     max_dimensions: (f32, f32),
+    unit: f32,
     (x, y): (f32, f32),
 ) {
     let mut dragged_region = Rectangle { x, y, ..*region };
@@ -476,7 +752,7 @@ fn update_dragged_region(
     let mut nearest_side = NearestSide::East;
 
     // Find the nearest adjacent display to the dragged display.
-    for (other_output, other_region) in display_regions(model, list, bounds, max_dimensions) {
+    for (other_output, other_region) in display_regions(model, list, bounds, max_dimensions, unit) {
         if other_output == output {
             continue;
         }
@@ -572,7 +848,7 @@ fn update_dragged_region(
     }
 
     // Prevent display from overlapping with other displays.
-    for (other_output, other_region) in display_regions(model, list, bounds, max_dimensions) {
+    for (other_output, other_region) in display_regions(model, list, bounds, max_dimensions, unit) {
         if other_output == output {
             continue;
         }

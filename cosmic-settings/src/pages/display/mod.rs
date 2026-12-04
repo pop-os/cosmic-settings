@@ -66,7 +66,8 @@ pub enum Mirroring {
 #[derive(Clone, Debug)]
 pub enum Message {
     /// Change placement of display
-    Position(OutputKey, i32, i32),
+    /// Move a display, by connector name (keys change when the list reloads).
+    Position(String, i32, i32),
     /// Changes the active display being configured.
     Display(segmented_button::Entity),
     /// Set the color depth of a display.
@@ -616,7 +617,18 @@ impl Page {
                 );
             }
 
-            Message::Position(display, x, y) => return self.set_position(display, x, y),
+            Message::Position(name, x, y) => {
+                let Some(display) = self
+                    .list
+                    .outputs
+                    .iter()
+                    .find(|(_, o)| o.name == name)
+                    .map(|(k, _)| k)
+                else {
+                    return Task::none();
+                };
+                return self.set_position(display, x, y);
+            }
 
             Message::RefreshRate(rate) => return self.set_refresh_rate(rate),
 
@@ -1218,8 +1230,8 @@ pub fn display_arrangement() -> Section<crate::pages::Message> {
                     Arrangement::new(&page.list, &page.display_tabs)
                         .on_select(|id| pages::Message::Displays(Message::Display(id)))
                         .on_pan(|pan| pages::Message::Displays(Message::Pan(pan)))
-                        .on_placement(|id, x, y| {
-                            pages::Message::Displays(Message::Position(id, x, y))
+                        .on_placement(|name, x, y| {
+                            pages::Message::Displays(Message::Position(name, x, y))
                         })
                         .apply(widget::scrollable::horizontal)
                         .id(page.display_arrangement_scrollable.clone())
