@@ -1,14 +1,25 @@
 // Copyright 2024 System76 <info@system76.com>
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::properties::Properties;
 use crate::{Active, Event};
-use futures::join;
+use cosmic_bluez_zbus::device1::Device1Proxy;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::Duration;
 use zbus::OwnedObjectPath;
+use zbus::proxy::CacheProperties;
 
 const DEFAILT_DEVICE_ICON: &str = "bluetooth-symbolic";
+const ATTEMPTS: u64 = 5;
+const FINAL_ERRORS: &[&str] = &[
+    "org.bluez.Error.AuthenticationCanceled",
+    "org.bluez.Error.AuthenticationFailed",
+    "org.bluez.Error.AuthenticationRejected",
+    "org.bluez.Error.AuthenticationTimeout",
+    "org.bluez.Error.DoesNotExist",
+    "org.freedesktop.DBus.Error.UnknownObject",
+];
 
 // Copied from https://github.com/bluez/bluez/blob/39467578207889fd015775cbe81a3db9dd26abea/src/dbus-common.c#L53
 fn device_type_to_icon(device_type: &str) -> &'static str {
@@ -42,52 +53,31 @@ pub struct Device {
 }
 
 impl Device {
-    pub async fn from_device(proxy: &cosmic_bluez_zbus::BluetoothDevice<'_>) -> zbus::Result<Self> {
-        let (address, adapter, alias) = join!(
-            proxy.device.address(),
-            proxy.device.adapter(),
-            proxy.device.alias()
-        );
-        let address = address?;
-        if address.is_empty() {
-            return Err(zbus::Error::Failure("Device has no MAC address".to_owned()));
-        }
-        let adapter = adapter?;
-        if adapter.is_empty() {
-            return Err(zbus::Error::Failure("Device has no adapter".to_owned()));
-        }
-        let alias = match alias {
-            Ok(alias) if !alias.is_empty() && alias != address.replace(':', "-") => Some(alias),
-            _ => proxy.device.name().await.ok(),
-        };
-        let device_type: String = proxy.icon().await;
-        let paired = proxy.device.paired().await.unwrap_or(false);
-        let enabled = if proxy.device.connected().await.unwrap_or(false) {
-            Active::Enabled
-        } else {
-            Active::Disabled
-        };
-        let battery = match &proxy.battery {
-            Some(battery) => match battery.percentage().await {
-                Ok(percentage) => Some(percentage.to_string()),
-                Err(why) => {
-                    eprintln!("couldn't fetch battery percentage: {why}");
-                    None
-                }
-            },
-            None => None,
+    pub(crate) fn from_properties(
+        device: &impl Properties,
+        battery: Option<&impl Properties>,
+    ) -> Option<Self> {
+        let address = device
+            .string("Address")
+            .filter(|address| !address.is_empty())?;
+        let adapter = device
+            .object_path("Adapter")
+            .filter(|adapter| !adapter.as_str().is_empty())?;
+        let alias = match device.string("Alias") {
+            Some(alias) if !alias.is_empty() && alias != address.replace(':', "-") => Some(alias),
+            _ => device.string("Name"),
         };
 
-        let icon = device_type_to_icon(device_type.as_str());
-
-        Ok(Self {
+        Some(Self {
             alias,
             address,
             adapter,
-            enabled,
-            paired,
-            icon,
-            battery,
+            enabled: Active::from(device.boolean("Connected").unwrap_or(false)),
+            paired: device.boolean("Paired").unwrap_or(false),
+            icon: device_type_to_icon(device.string("Icon").as_deref().unwrap_or("unknown")),
+            battery: battery
+                .and_then(|battery| battery.byte("Percentage"))
+                .map(|percentage| percentage.to_string()),
         })
     }
     #[must_use]
@@ -194,89 +184,110 @@ impl DeviceUpdate {
 }
 
 pub async fn is_paired(connection: zbus::Connection, device_path: OwnedObjectPath) -> bool {
-    match cosmic_bluez_zbus::get_device(&connection, device_path).await {
-        Ok(proxy) => proxy.device.paired().await.unwrap_or(false),
+    match proxy(&connection, device_path).await {
+        Ok(device) => device.paired().await.unwrap_or(false),
         Err(_) => false,
     }
+}
+
+async fn proxy(
+    connection: &zbus::Connection,
+    path: OwnedObjectPath,
+) -> zbus::Result<Device1Proxy<'static>> {
+    Device1Proxy::builder(connection)
+        .path(path)
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await
 }
 
 pub async fn disconnect_device(
     connection: zbus::Connection,
     device_path: OwnedObjectPath,
 ) -> Event {
-    let proxy = match cosmic_bluez_zbus::get_device(&connection, device_path.clone()).await {
+    let device = match proxy(&connection, device_path.clone()).await {
         Err(why) => {
             tracing::error!("Unable to get the device: {why}");
             return Event::DeviceFailed(device_path);
         }
-        Ok(proxy) => proxy,
+        Ok(device) => device,
     };
 
-    for attempt in 1..5 {
+    for attempt in 1..=ATTEMPTS {
         let result = async {
-            if !proxy.device.connected().await? {
+            if !device.connected().await? {
                 return Ok(());
             }
 
-            proxy.device.disconnect().await
+            device.disconnect().await
         }
         .await;
 
-        if let Err(why) = result {
-            tracing::warn!("Unable to disconnect to device: {why}");
-            tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
-        } else {
-            return Event::Ok;
+        match result {
+            Ok(()) => return Event::Ok,
+            Err(why) => {
+                tracing::warn!("Unable to disconnect the device: {why}");
+                if attempt < ATTEMPTS {
+                    tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                }
+            }
         }
     }
 
     Event::DeviceFailed(device_path)
 }
 
+fn is_final(why: &zbus::Error) -> bool {
+    matches!(why, zbus::Error::MethodError(name, ..) if FINAL_ERRORS.contains(&name.as_str()))
+}
+
 pub async fn connect_device(connection: zbus::Connection, device_path: OwnedObjectPath) -> Event {
-    let proxy = match cosmic_bluez_zbus::get_device(&connection, device_path.clone()).await {
+    let device = match proxy(&connection, device_path.clone()).await {
         Err(why) => {
             tracing::error!("Unable to get the device: {why}");
             return Event::DeviceFailed(device_path);
         }
-        Ok(proxy) => proxy,
+        Ok(device) => device,
     };
 
-    for attempt in 1..5 {
+    for attempt in 1..=ATTEMPTS {
         let result = async {
-            if proxy.device.connected().await? {
-                Ok(())
-            } else if !proxy.device.paired().await.unwrap_or(false) {
-                proxy.device.pair().await?;
-                proxy.device.connect().await
-            } else {
-                proxy.device.connect().await
+            if device.connected().await? {
+                return Ok(());
             }
+            if !device.paired().await.unwrap_or(false) {
+                device.pair().await?;
+            }
+            device.connect().await
         }
         .await;
 
-        if let Err(why) = result {
-            tracing::warn!("Unable to connect to device: {why}");
-            tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
-        } else {
-            return Event::Ok;
+        match result {
+            Ok(()) => return Event::Ok,
+            Err(why) => {
+                tracing::warn!("Unable to connect to device: {why}");
+                if is_final(&why) {
+                    break;
+                }
+                if attempt < ATTEMPTS {
+                    tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                }
+            }
         }
     }
     Event::DeviceFailed(device_path)
 }
 
 pub async fn forget_device(connection: zbus::Connection, device_path: OwnedObjectPath) -> Event {
-    let mut result: zbus::Result<()> = Ok(());
-
-    let proxy = match cosmic_bluez_zbus::get_device(&connection, device_path.clone()).await {
+    let device = match proxy(&connection, device_path.clone()).await {
         Err(why) => {
             tracing::error!("Unable to get the device: {why}");
             return Event::DeviceFailed(device_path);
         }
-        Ok(proxy) => proxy,
+        Ok(device) => device,
     };
 
-    let adapter_path = match proxy.device.adapter().await {
+    let adapter_path = match device.adapter().await {
         Err(why) => {
             tracing::error!("Unable to get the adapter: {why}");
             return Event::DeviceFailed(device_path);
@@ -292,29 +303,28 @@ pub async fn forget_device(connection: zbus::Connection, device_path: OwnedObjec
         Ok(adapter) => adapter,
     };
 
-    for attempt in 1..5 {
-        result = async {
-            if proxy.device.connected().await? {
-                proxy.device.disconnect().await?;
+    for attempt in 1..=ATTEMPTS {
+        let result = async {
+            if device.connected().await? {
+                device.disconnect().await?;
             }
 
-            adapter.remove_device(&proxy.path()).await
+            adapter.remove_device(&device_path).await
         }
         .await;
 
-        if let Err(why) = &result {
-            tracing::warn!("Unable to connect to device: {why}");
-            tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
-        } else {
-            return Event::Ok;
+        match result {
+            Ok(()) => return Event::Ok,
+            Err(why) => {
+                tracing::warn!("Unable to forget the device: {why}");
+                if attempt < ATTEMPTS {
+                    tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                }
+            }
         }
     }
 
-    if result.is_err() {
-        Event::DeviceFailed(device_path)
-    } else {
-        Event::Ok
-    }
+    Event::DeviceFailed(device_path)
 }
 
 pub async fn rename_device(
@@ -322,51 +332,26 @@ pub async fn rename_device(
     device_path: OwnedObjectPath,
     name: String,
 ) -> Event {
-    let proxy = match cosmic_bluez_zbus::get_device(&connection, device_path.clone()).await {
+    let device = match proxy(&connection, device_path.clone()).await {
         Err(why) => {
             tracing::error!("Unable to get the device: {why}");
             return Event::DeviceFailed(device_path);
         }
-        Ok(proxy) => proxy,
+        Ok(device) => device,
     };
 
-    for attempt in 1..5 {
-        let result = proxy.device.set_alias(&name).await;
-
-        if let Err(why) = result {
-            tracing::warn!("Unable to rename device: {why}");
-            tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
-        } else {
-            return Event::Ok;
+    for attempt in 1..=ATTEMPTS {
+        match device.set_alias(&name).await {
+            Ok(()) => return Event::Ok,
+            Err(why) => {
+                tracing::warn!("Unable to rename device: {why}");
+                if attempt < ATTEMPTS {
+                    tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                }
+            }
         }
     }
-
     Event::DeviceRenameFailed(device_path)
-}
-
-pub async fn get_devices(connection: zbus::Connection, adapter_path: OwnedObjectPath) -> Event {
-    // TODO error handling
-    let result: zbus::Result<HashMap<OwnedObjectPath, Device>> = async {
-        futures::future::join_all(
-            cosmic_bluez_zbus::get_devices(&connection, Some(&adapter_path))
-                .await?
-                .into_iter()
-                .map(
-                    |(path, device)| async move { Ok((path, Device::from_device(&device).await?)) },
-                ),
-        )
-        .await
-        .into_iter()
-        .collect::<Result<HashMap<_, _>, _>>()
-    }
-    .await;
-    match result {
-        Ok(devices) => Event::SetDevices(devices),
-        Err(why) => {
-            tracing::error!("zbus connection failed. {why}");
-            Event::DBusError(why)
-        }
-    }
 }
 
 #[cfg(test)]
