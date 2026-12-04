@@ -17,9 +17,13 @@ use std::time::{Duration, Instant};
 const UNIT_PIXELS: f32 = 12.0;
 const VERTICAL_OVERHEAD: f32 = 1.5;
 const VERTICAL_DISPLAY_OVERHEAD: f32 = 4.0;
-/// Dropped this close (canvas px) to the snapped spot, a display snaps to the edge;
-/// further away it stays where it was dropped.
-const SNAP_DISTANCE: f32 = 24.0;
+/// Dropped within this distance (desktop px) of the snapped spot, a display snaps to the
+/// edge; further away it stays where it was dropped.
+const SNAP_DESKTOP_PX: f32 = 64.0;
+/// Edges this close (desktop px) are lined up with the neighbour's.
+const ALIGN_DESKTOP_PX: f32 = 32.0;
+/// A display snapped to a neighbour keeps at least this much (desktop px) of shared edge.
+const MIN_SHARED_EDGE_DESKTOP_PX: f32 = 96.0;
 
 /// Placement of a dragged display, by connector name (see `State::dragging`).
 pub type OnPlacementFunc<Message> = Box<dyn Fn(String, i32, i32) -> Message>;
@@ -290,7 +294,8 @@ impl<Message: Clone> Widget<Message, cosmic::Theme, Renderer> for Arrangement<'_
                         // nothing).
                         if let Some(free) = state.free {
                             let near = (free.x - region.x).abs().max((free.y - region.y).abs())
-                                <= SNAP_DISTANCE;
+                                * state.unit
+                                <= SNAP_DESKTOP_PX;
                             let clear = display_regions(
                                 self.tab_model,
                                 self.list,
@@ -734,7 +739,14 @@ fn display_region_hovers(
         .find(|(_, region)| region.contains(point))
 }
 
-/// Updates a display's region, preventing coordinates from overlapping with existing displays.
+/// Updates a display's region to where it would snap: the attachment to a neighbour's side
+/// that moves it the least from where it was dropped (keeping its position along that
+/// edge), lined up with that neighbour when within a few pixels, and not overlapping any
+/// display. Unchanged when no such spot exists.
+///
+/// Choosing by the smallest move, not by the nearest edge midpoint to the display's centre,
+/// keeps a display dropped beside one neighbour from being pulled onto the edge of another.
+#[allow(clippy::too_many_arguments)]
 fn update_dragged_region(
     model: &SingleSelectModel,
     list: &randr::List,
@@ -745,120 +757,60 @@ fn update_dragged_region(
     unit: f32,
     (x, y): (f32, f32),
 ) {
-    let mut dragged_region = Rectangle { x, y, ..*region };
+    // Thresholds in desktop pixels, converted to the canvas scale: as canvas pixels they
+    // grew with zoom-to-fit, so displays were pulled flush against a second edge even
+    // across a deliberate gap.
+    let align = (ALIGN_DESKTOP_PX / unit).max(1.0);
+    let keep = (MIN_SHARED_EDGE_DESKTOP_PX / unit).max(1.0);
+    let (w, h) = (region.width, region.height);
 
-    let mut nearest = f32::MAX;
-    let mut nearest_region = Rectangle::default();
-    let mut nearest_side = NearestSide::East;
+    let others: Vec<Rectangle> = display_regions(model, list, bounds, max_dimensions, unit)
+        .filter(|(key, _)| *key != output)
+        .map(|(_, r)| r)
+        .collect();
 
-    // Find the nearest adjacent display to the dragged display.
-    for (other_output, other_region) in display_regions(model, list, bounds, max_dimensions, unit) {
-        if other_output == output {
-            continue;
-        }
-
-        let center = dragged_region.center();
-
-        let eastward = distance(east_point(&other_region), center) * 1.25;
-        let westward = distance(west_point(&other_region), center) * 1.25;
-        let northward = distance(north_point(&other_region), center);
-        let southward = distance(south_point(&other_region), center);
-
-        let mut nearer = false;
-
-        if nearest > eastward {
-            (nearest, nearest_side, nearer) = (eastward, NearestSide::East, true);
-        }
-
-        if nearest > westward {
-            (nearest, nearest_side, nearer) = (westward, NearestSide::West, true);
-        }
-
-        if nearest > northward {
-            (nearest, nearest_side, nearer) = (northward, NearestSide::North, true);
-        }
-
-        if nearest > southward {
-            (nearest, nearest_side, nearer) = (southward, NearestSide::South, true);
-        }
-
-        if nearer {
-            nearest_region = other_region;
-        }
-    }
-
-    // Attach dragged display to nearest adjacent display.
-    match nearest_side {
-        NearestSide::East => {
-            dragged_region.x = nearest_region.x - dragged_region.width;
-            dragged_region.y = dragged_region
-                .y
-                .max(nearest_region.y - dragged_region.height + 8.0)
-                .min(nearest_region.y + nearest_region.height - 8.0);
-        }
-
-        NearestSide::North => {
-            dragged_region.y = nearest_region.y - dragged_region.height;
-            dragged_region.x = dragged_region
-                .x
-                .max(nearest_region.x - dragged_region.width + 8.0)
-                .min(nearest_region.x + nearest_region.width - 8.0);
-        }
-
-        NearestSide::West => {
-            dragged_region.x = nearest_region.x + nearest_region.width;
-            dragged_region.y = dragged_region
-                .y
-                .max(nearest_region.y - dragged_region.height + 8.0)
-                .min(nearest_region.y + nearest_region.height - 8.0);
-        }
-
-        NearestSide::South => {
-            dragged_region.y = nearest_region.y + nearest_region.height;
-            dragged_region.x = dragged_region
-                .x
-                .max(nearest_region.x - dragged_region.width + 8.0)
-                .min(nearest_region.x + nearest_region.width - 8.0);
+    let mut best: Option<(f32, Rectangle)> = None;
+    for o in &others {
+        // Along a side, keep where it was dropped, sharing at least `keep` of the edge.
+        let along_y = y.max(o.y - h + keep).min(o.y + o.height - keep);
+        let along_x = x.max(o.x - w + keep).min(o.x + o.width - keep);
+        let candidates = [
+            (o.x - w, along_y),        // left of it
+            (o.x + o.width, along_y),  // right of it
+            (along_x, o.y - h),        // above it
+            (along_x, o.y + o.height), // below it
+        ];
+        for (cx, cy) in candidates {
+            let mut c = Rectangle {
+                x: cx,
+                y: cy,
+                width: w,
+                height: h,
+            };
+            // Line up with this neighbour's edges when nearly there.
+            if (c.x - o.x).abs() <= align {
+                c.x = o.x;
+            } else if ((c.x + w) - (o.x + o.width)).abs() <= align {
+                c.x = o.x + o.width - w;
+            }
+            if (c.y - o.y).abs() <= align {
+                c.y = o.y;
+            } else if ((c.y + h) - (o.y + o.height)).abs() <= align {
+                c.y = o.y + o.height - h;
+            }
+            if others.iter().any(|r| r.intersects(&c)) {
+                continue;
+            }
+            let moved = distance(Point { x, y }, Point { x: c.x, y: c.y });
+            if best.is_none_or(|(d, _)| moved < d) {
+                best = Some((moved, c));
+            }
         }
     }
 
-    // Snap-align on x-axis when alignment is near.
-    if (dragged_region.x - nearest_region.x).abs() <= 8.0 {
-        dragged_region.x = nearest_region.x;
+    if let Some((_, snapped)) = best {
+        *region = snapped;
     }
-
-    // Snap-align on x-axis when alignment is near bottom edge.
-    if ((dragged_region.x + dragged_region.width) - (nearest_region.x + nearest_region.width)).abs()
-        <= 8.0
-    {
-        dragged_region.x = nearest_region.x + nearest_region.width - dragged_region.width;
-    }
-
-    // Snap-align on y-axis when alignment is near.
-    if (dragged_region.y - nearest_region.y).abs() <= 8.0 {
-        dragged_region.y = nearest_region.y;
-    }
-
-    // Snap-align on y-axis when alignment is near bottom edge.
-    if ((dragged_region.y + dragged_region.height) - (nearest_region.y + nearest_region.height))
-        .abs()
-        <= 8.0
-    {
-        dragged_region.y = nearest_region.y + nearest_region.height - dragged_region.height;
-    }
-
-    // Prevent display from overlapping with other displays.
-    for (other_output, other_region) in display_regions(model, list, bounds, max_dimensions, unit) {
-        if other_output == output {
-            continue;
-        }
-
-        if other_region.intersects(&dragged_region) {
-            return;
-        }
-    }
-
-    *region = dragged_region;
 }
 
 fn is_landscape(transform: Transform) -> bool {
@@ -868,42 +820,6 @@ fn is_landscape(transform: Transform) -> bool {
     )
 }
 
-#[derive(Debug)]
-enum NearestSide {
-    East,
-    North,
-    South,
-    West,
-}
-
 fn distance(a: Point, b: Point) -> f32 {
     ((b.x - a.x).powf(2.0) + (b.y - a.y).powf(2.0)).sqrt()
-}
-
-fn east_point(r: &Rectangle) -> Point {
-    Point {
-        x: r.x,
-        y: r.center_y(),
-    }
-}
-
-fn north_point(r: &Rectangle) -> Point {
-    Point {
-        x: r.center_x(),
-        y: r.y,
-    }
-}
-
-fn west_point(r: &Rectangle) -> Point {
-    Point {
-        x: r.x + r.width,
-        y: r.center_y(),
-    }
-}
-
-fn south_point(r: &Rectangle) -> Point {
-    Point {
-        x: r.center_x(),
-        y: r.y + r.height,
-    }
 }
