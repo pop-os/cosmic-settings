@@ -796,12 +796,12 @@ fn swatch<'a>(card: &'a Card) -> Element<'a, crate::pages::Message> {
 fn card_title<'a>(card: &'a Card) -> Element<'a, crate::pages::Message> {
     let spacing = cosmic::theme::spacing();
 
-    row::with_capacity(2)
-        .push(container(text(card.name.clone())))
-        .push(space::horizontal().width(Length::Fixed(8.)))
-        .align_y(Alignment::Center)
+    row::with_capacity(1)
+        .push(container(text::caption(card.name.clone())))
+        //.push(space::horizontal().width(Length::Fixed(8.)))
+        .align_y(Alignment::Start)
         .padding([spacing.space_xxs, spacing.space_xs])
-        .width(Length::Fill)
+        .width(Length::Fixed(CARD_WIDTH))
         .height(Length::Fixed(CARD_TITLE_HEIGHT))
         .apply(container)
         .class(cosmic::theme::Container::custom(move |theme| {
