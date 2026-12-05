@@ -689,13 +689,13 @@ fn card_button<'a>(
         .width(Length::Fixed(CARD_WIDTH))
         .height(Length::Fixed(CARD_HEIGHT))
         .push(backdrop(card))
+        .push(card_title(card))
         .push(
             container(swatch(card))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_y(Alignment::End),
-        )
-        .push(card_title(card));
+        );
 
     let press: Option<crate::pages::Message> = if activating {
         None
@@ -797,7 +797,7 @@ fn card_title<'a>(card: &'a Card) -> Element<'a, crate::pages::Message> {
     let spacing = cosmic::theme::spacing();
 
     row::with_capacity(2)
-        .push(container(card.name.as_str()))
+        .push(container(text(card.name.clone())))
         .push(space::horizontal().width(Length::Fixed(8.)))
         .align_y(Alignment::Center)
         .padding([spacing.space_xxs, spacing.space_xs])
