@@ -809,6 +809,7 @@ fn card_title<'a>(card: &'a Card) -> Element<'a, crate::pages::Message> {
             container::Style {
                 snap: true,
                 background: Some(Background::Color(card.background)),
+                text_color: Some(card.on_background),
                 border: Border {
                     radius: Radius {
                         top_left: radius[0],
@@ -818,7 +819,6 @@ fn card_title<'a>(card: &'a Card) -> Element<'a, crate::pages::Message> {
                     },
                     ..Default::default()
                 },
-                text_color: Some(card.on_background),
                 ..Default::default()
             }
         }))
