@@ -798,7 +798,6 @@ fn card_title<'a>(card: &'a Card) -> Element<'a, crate::pages::Message> {
 
     row::with_capacity(1)
         .push(container(text::caption(card.name.clone())))
-        //.push(space::horizontal().width(Length::Fixed(8.)))
         .align_y(Alignment::Start)
         .padding([spacing.space_xxs, spacing.space_xs])
         .width(Length::Fixed(CARD_WIDTH))
