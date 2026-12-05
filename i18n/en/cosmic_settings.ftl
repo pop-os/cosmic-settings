@@ -368,6 +368,7 @@ appearance = Appearance
     .description = Wallpaper, colors, and the shape of the look on screen
 
 change-wallpaper = Change wallpaper
+no-wallpaper-selected = No wallpaper selected
 accent-color = Accent color
 app-background = Window background
 auto = Auto
@@ -465,6 +466,7 @@ window-management-appearance = Window management
 
 font-and-icons = Font and icons
 icons-theme = Icons theme
+cursor-theme = Cursor theme
 toolkit-theming = Toolkit theming
 interface-font = System font
 monospace-font = Monospace font
