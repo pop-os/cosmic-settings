@@ -1017,3 +1017,5 @@ system-and-app-updates = Rendszer- és alkalmazásfrissítések
     .schedule = Automatikus frissítések ütemezése
     .automatic-toggle = Automatikus frissítések engedélyezése
     .notifications-toggle = Frissítési értesítések
+no-wallpaper-selected = Nincs háttérkép kiválasztva
+cursor-theme = Egérmutató témája
