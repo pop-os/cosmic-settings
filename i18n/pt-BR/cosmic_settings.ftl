@@ -1014,3 +1014,5 @@ system-and-app-updates = Atualizações de sistema e aplicativos
     .schedule = Agendamento de atualizações automáticas
     .automatic-toggle = Ativar atualizações automáticas
     .notifications-toggle = Notificar sobre atualizações
+no-wallpaper-selected = Nenhum plano de fundo selecionado
+cursor-theme = Tema do cursor

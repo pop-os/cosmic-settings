@@ -996,3 +996,5 @@ system-and-app-updates = Aktualizace systému a aplikací
     .notifications-toggle = Upozornění na aktualizace
 decoration-preference = Používat systémové záhlaví oken (pokud je to možné)
     .desc = V některých případech mohou aplikace používat vlastní záhlaví oken
+cursor-theme = Motiv kurzoru
+no-wallpaper-selected = Není vybrána žádná tapeta
