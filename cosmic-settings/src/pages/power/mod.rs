@@ -26,6 +26,11 @@ static SCREEN_OFF_TIMES: &[Duration] = &[
     Duration::from_secs(10 * 60),
     Duration::from_secs(15 * 60),
     Duration::from_secs(30 * 60),
+    Duration::from_secs(45 * 60),
+    Duration::from_secs(60 * 60),
+    Duration::from_secs(2 * 60 * 60),
+    Duration::from_secs(4 * 60 * 60),
+    Duration::from_secs(8 * 60 * 60),
 ];
 
 static SUSPEND_TIMES: &[Duration] = &[
