@@ -12,8 +12,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::{
-    DEFAULT_PACKAGE_VERSION, Error, Mode, Package, Part, Store, interface_key, is_slug,
-    neutral_builder, neutral_theme, read, rename, version_of,
+    DEFAULT_PACKAGE_PREFIX, DEFAULT_PACKAGE_VERSION, Error, Mode, Package, Part, Store,
+    interface_key, is_slug, neutral_builder, neutral_theme, read, rename, version_of,
 };
 
 const METAINFO_SUFFIX: &str = ".metainfo.xml";
@@ -21,7 +21,6 @@ pub const VERSION: u64 = 1;
 pub const CONFIG_ROOT: &str = "config";
 pub const DATA_ROOT: &str = "data";
 
-const BUNDLE_ID: &str = "com.system76.CosmicThemeBundle.";
 const META_FORMAT: &str = "x-cosmic-format";
 const META_VERSION: &str = "x-cosmic-version";
 const META_SLUG: &str = "x-cosmic-slug";
@@ -39,7 +38,6 @@ const FONT_DIR: &str = "fonts/cosmic-theme-bundles";
 const MAX_DEPTH: usize = 64;
 const MAX_PATH: usize = 1024;
 const MAX_ASSET_ID: usize = 140;
-const MAX_PACKAGE_ID: usize = 80;
 
 /// A bundle written out as one file.
 #[derive(Debug, Clone, PartialEq)]
@@ -166,7 +164,7 @@ impl Manifest {
         let slug = value(META_SLUG)
             .or_else(|| {
                 let id = package_id.as_str();
-                id.strip_prefix(BUNDLE_ID)
+                id.strip_prefix(DEFAULT_PACKAGE_PREFIX)
                     .or_else(|| id.rsplit('.').next())
                     .map(str::to_owned)
             })
@@ -241,20 +239,67 @@ fn metadata_value(key: &str, value: &str) -> Element {
 impl Store {
     pub fn export_live_archive(&self, mode: Mode, path: &Path) -> Result<Manifest, Error> {
         let theme = read::<Theme>(&self.live_config(Part::Theme, mode)?)?;
-        let default_name = crate::store_name(&theme, mode);
+        let live_name = crate::store_name(&theme, mode);
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let candidate = if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        {
+            path.file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or(file_name)
+        } else {
+            file_name
+        };
         let name = path
             .file_stem()
             .and_then(|stem| stem.to_str())
             .filter(|stem| !stem.is_empty())
-            .map_or(default_name, str::to_owned);
-        let slug = crate::slugify(&name);
+            .map_or_else(|| live_name.clone(), str::to_owned);
         let active = self.find_active(mode).ok().flatten();
-        let package = active
-            .and_then(|bundle| bundle.package)
-            .unwrap_or_else(|| Package {
-                package_id: format!("{BUNDLE_ID}{slug}"),
-                version: DEFAULT_PACKAGE_VERSION.to_owned(),
-            });
+        let (name, slug, package) = if is_bundle_id(candidate) {
+            let name = active
+                .as_ref()
+                .map_or_else(|| live_name.clone(), |bundle| bundle.name.clone());
+            let slug = active
+                .as_ref()
+                .map_or_else(|| crate::slugify(&name), |bundle| bundle.slug.clone());
+            let version = active
+                .as_ref()
+                .and_then(|bundle| bundle.package.as_ref())
+                .map_or_else(
+                    || DEFAULT_PACKAGE_VERSION.to_owned(),
+                    |package| package.version.clone(),
+                );
+            (
+                name,
+                slug,
+                Package {
+                    package_id: candidate.to_owned(),
+                    version,
+                },
+            )
+        } else {
+            if candidate.split('.').count() >= 3 {
+                tracing::warn!(
+                    name = candidate,
+                    "the export name is not a valid bundle ID, so the default prefix is used"
+                );
+            }
+            let slug = crate::slugify(&name);
+            let package = active
+                .as_ref()
+                .and_then(|bundle| bundle.package.clone())
+                .unwrap_or_else(|| Package {
+                    package_id: format!("{DEFAULT_PACKAGE_PREFIX}{slug}"),
+                    version: DEFAULT_PACKAGE_VERSION.to_owned(),
+                });
+            (name, slug, package)
+        };
 
         self.export_tree(
             |part| Self::bundle_id(&slug, part),
@@ -307,7 +352,7 @@ impl Store {
         }
         let package_id = &package.package_id;
         let package_version = &package.version;
-        if !is_component_id(package_id) {
+        if !crate::is_package_id(package_id) {
             return Err(Error::Archive(format!(
                 "the bundle names an invalid package id: {package_id:.64}"
             )));
@@ -566,7 +611,7 @@ impl Store {
                 manifest.slug
             )));
         }
-        if !is_component_id(&manifest.package_id) {
+        if !crate::is_package_id(&manifest.package_id) {
             return Err(Error::Archive(format!(
                 "the archive names an invalid package id: {:.64}",
                 manifest.package_id
@@ -600,11 +645,7 @@ impl Store {
         if self.system_bundle(&slug).is_ok() {
             return Err(Error::SystemBundle(slug));
         }
-        let package_id = if self.package_id_in_use(&manifest.package_id)? {
-            self.unique_package_id(&slug)?
-        } else {
-            manifest.package_id.clone()
-        };
+        let package_id = self.unique_package_id(&manifest.package_id)?;
 
         let mut used = BTreeSet::new();
         let mut plans = Vec::new();
@@ -814,7 +855,7 @@ pub(crate) fn remove_installed_assets(store: &Store, slug: &str) -> Result<(), E
     };
     let receipt =
         ron::from_str::<Receipt>(&text).map_err(|err| Error::Archive(format!("receipt: {err}")))?;
-    if !is_slug(&receipt.slug) || !is_component_id(&receipt.package_id) {
+    if !is_slug(&receipt.slug) || !crate::is_package_id(&receipt.package_id) {
         return Ok(());
     }
     let data = xdg::BaseDirectories::new()
@@ -1280,10 +1321,7 @@ fn write_archive(
         .unix_permissions(0o644);
 
     let written = (|| {
-        zip.start_file(
-            format!("{BUNDLE_ID}{}{METAINFO_SUFFIX}", manifest.slug),
-            text,
-        )?;
+        zip.start_file(format!("{}{METAINFO_SUFFIX}", manifest.package_id), text)?;
         zip.write_all(&manifest.to_xml()?)
             .map_err(|err| Error::Io(path.to_path_buf(), err))?;
         for (name, bytes) in configs {
@@ -1479,16 +1517,8 @@ fn is_asset_id(id: &str) -> bool {
         })
 }
 
-fn is_component_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= MAX_PACKAGE_ID
-        && id.contains('.')
-        && id.split('.').all(|segment| {
-            !segment.is_empty()
-                && segment
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-        })
+fn is_bundle_id(id: &str) -> bool {
+    id.split('.').count() >= 3 && crate::is_package_id(id)
 }
 
 fn icon_theme_dir(name: &str) -> Option<PathBuf> {
