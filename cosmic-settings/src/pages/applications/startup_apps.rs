@@ -357,8 +357,20 @@ impl Page {
         let search_input = &self.application_search.trim().to_lowercase();
 
         if let Some(startup_apps) = &self.cached_startup_apps {
+            let all_startup_apps: HashSet<(&str, PathBuf)> = startup_apps
+                .apps
+                .values()
+                .flatten()
+                .map(|app| {
+                    (
+                        app.appid.as_str(),
+                        std::fs::read_link(app.path.clone()).unwrap_or(app.path.clone()),
+                    )
+                })
+                .collect();
             for app in &startup_apps.all_apps {
-                if let Some(name) = app.name(&startup_apps.locales)
+                if !all_startup_apps.contains(&(app.appid.as_str(), app.path.clone()))
+                    && let Some(name) = app.name(&startup_apps.locales)
                     && let Some(exec) = app.exec()
                     && (search_input.is_empty()
                         || exec.to_lowercase().contains(search_input)
