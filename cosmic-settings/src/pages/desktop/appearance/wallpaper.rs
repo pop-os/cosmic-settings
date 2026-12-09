@@ -138,11 +138,8 @@ pub fn section() -> Section<crate::pages::Message> {
             settings::section()
                 .header(title)
                 .add(
-                    container(
-                        cosmic::widget::flex_row(cards)
-                        .spacing(spacing.space_xxs),
-                    )
-                    .center_x(Length::Fill),
+                    container(cosmic::widget::flex_row(cards).spacing(spacing.space_xxs))
+                        .center_x(Length::Fill),
                 )
                 .apply(Element::from)
                 .map(crate::pages::Message::AppearanceTheme)

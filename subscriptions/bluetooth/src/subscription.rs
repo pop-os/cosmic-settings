@@ -14,10 +14,9 @@ use std::num::NonZeroUsize;
 use std::pin::pin;
 use std::time::Duration;
 use tracing::Instrument;
-use zbus::fdo;
 use zbus::message::Type;
 use zbus::names::UniqueName;
-use zbus::{MatchRule, Message, MessageStream, OwnedObjectPath};
+use zbus::{MatchRule, Message, MessageStream, OwnedObjectPath, fdo};
 
 const BUS: &str = "org.freedesktop.DBus";
 
