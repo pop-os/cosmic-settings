@@ -21,6 +21,8 @@ use std::time::Duration;
 const AUDIO_CONFIG: &str = "com.system76.CosmicAudio";
 const AMPLIFICATION_SINK: &str = "amplification_sink";
 const AMPLIFICATION_SOURCE: &str = "amplification_source";
+const SYSTEM_SOUNDS_ENABLED: &str = "system_sounds_enabled";
+const SYSTEM_SOUNDS_VOLUME: &str = "system_sounds_volume";
 
 #[derive(Clone, Debug)]
 pub enum Message {
@@ -38,12 +40,16 @@ pub enum Message {
     SetSinkVolume(u32),
     /// Request to change the input volume.
     SetSourceVolume(u32),
+    /// Set volume of system sounds.
+    SetSystemSoundsVolume(f32),
     /// Surface Action
     Surface(surface::Action<crate::app::Message>),
     /// Toggle the mute status of the output.
     ToggleSinkMute,
     /// Toggle the mute status of the input output.
     ToggleSourceMute,
+    /// Toggle system sounds
+    ToggleSystemSoundsEnabled,
     /// Toggle amplification for sink
     ToggleOverAmplificationSink(bool),
     /// Toggle amplification for sink
@@ -74,6 +80,8 @@ pub struct Page {
     applied_source_volume: Arc<AtomicU32>,
     amplification_sink: bool,
     amplification_source: bool,
+    system_sounds_enabled: bool,
+    system_sounds_volume: f32,
 }
 
 impl Default for Page {
@@ -96,6 +104,8 @@ impl Default for Page {
             applied_source_volume: Arc::new(AtomicU32::new(0)),
             amplification_sink: false,
             amplification_source: false,
+            system_sounds_enabled: true,
+            system_sounds_volume: 1.0,
         }
     }
 }
@@ -107,6 +117,8 @@ impl page::Page<crate::pages::Message> for Page {
                 self.amplification_sink = config.get::<bool>(AMPLIFICATION_SINK).unwrap_or(true);
                 self.amplification_source =
                     config.get::<bool>(AMPLIFICATION_SOURCE).unwrap_or(false);
+                self.system_sounds_enabled = config.get::<bool>(SYSTEM_SOUNDS_ENABLED).unwrap_or(true);
+                self.system_sounds_volume = config.get::<f32>(SYSTEM_SOUNDS_VOLUME).unwrap_or(1.0);
                 self.sound_config = Some(config);
             }
             Err(why) => {
@@ -125,6 +137,7 @@ impl page::Page<crate::pages::Message> for Page {
         Some(vec![
             sections.insert(output()),
             sections.insert(input()),
+            sections.insert(system_sounds()),
             sections.insert(applications()),
             sections.insert(device_profiles()),
         ])
@@ -299,6 +312,25 @@ impl Page {
                     });
                 }
             }
+                Message::ToggleSystemSoundsEnabled => {
+                    self.system_sounds_enabled = !self.system_sounds_enabled;
+
+                    if let Some(config) = &self.sound_config
+                        && let Err(why) = config.set(SYSTEM_SOUNDS_ENABLED, self.system_sounds_enabled)
+                    {
+                        tracing::error!(?why, "Failed to save over system sounds setting");
+                    }
+                }
+
+                Message::SetSystemSoundsVolume(volume) => {
+                    self.system_sounds_volume = volume;
+
+                    if let Some(config) = &self.sound_config
+                        && let Err(why) = config.set(SYSTEM_SOUNDS_VOLUME, volume)
+                    {
+                        tracing::error!(?why, "Failed to save over system sounds setting");
+                    }
+                }
 
             Message::ToggleOverAmplificationSink(enabled) => {
                 self.amplification_sink = enabled;
@@ -516,6 +548,57 @@ fn output() -> Section<crate::pages::Message> {
                         Message::ToggleOverAmplificationSink(t).into()
                     }),
             );
+
+            Element::from(controls)
+        })
+}
+
+// Section for disabling system sounds and setting their volume
+fn system_sounds()->Section<crate::pages::Message> {
+    crate::slab!(descriptions {
+        system_sounds_volume = fl!("system-sounds", "volume");
+    });
+
+    Section::default()
+        .title(fl!("system-sounds"))
+        .descriptions(descriptions)
+        .view::<Page>(move |_binder, page, section| {
+            let system_sounds_volume_slider =
+                widget::slider(0.0..=1.0, page.system_sounds_volume, |change| {
+                    Message::SetSystemSoundsVolume(change).into()
+                })
+                .step(0.01)
+            .width(Length::Fill)
+            .apply(widget::container)
+            .max_width(250.);
+
+            let system_sounds_volume_control = widget::row::with_capacity(4)
+                .align_y(Alignment::Center)
+                .push(
+                    widget::button::icon(widget::icon::from_name(
+                        if page.system_sounds_enabled {
+                            "audio-volume-high-symbolic"
+                        } else {
+                            "audio-volume-muted-symbolic"
+                        },
+                    ))
+                    .on_press(Message::ToggleSystemSoundsEnabled.into()),
+                )
+                .push(
+                    widget::text::body(((page.system_sounds_volume*100.0) as u32).to_string())
+                        .width(Length::Fixed(22.0))
+                        .align_x(Alignment::Center),
+                )
+                .push(horizontal_space().width(8.))
+                .push(system_sounds_volume_slider);
+
+            let controls = settings::section()
+                .title(&section.title)
+                .add(
+                    settings::item::builder(&*section.descriptions[system_sounds_volume])
+                        .flex_control(system_sounds_volume_control)
+                        .align_items(Alignment::Center),
+                );
 
             Element::from(controls)
         })
