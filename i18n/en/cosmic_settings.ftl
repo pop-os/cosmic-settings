@@ -1079,7 +1079,13 @@ legacy-app-global-shortcuts = Global shortcuts in X11 applications
 legacy-app-input-emulation = Input emulation in X11 applications
     .desc = Some X11 applications, like Steam Input or automation tools, emulate keyboard and mouse input. Emulated input can reach any window, so COSMIC asks before allowing it. Applications are identified by the name they report, which is not verified.
     .allow-all = Allow all X11 applications without asking
-    .allow-all-desc = Applications you denied below are still denied.
+    .allow-all-desc = Applications you denied are still denied.
+    .apps = Application permissions
+    .apps-count = { $count ->
+        [0] None
+        [one] 1 application
+       *[other] { $count } applications
+    }
     .remembered = Remembered applications
     .remembered-desc = These answers are kept after you log out.
     .empty = No remembered applications. Choose “Remember my choice” when an application asks, and it will appear here.
