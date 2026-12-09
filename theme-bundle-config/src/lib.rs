@@ -21,6 +21,9 @@ pub const MODE_ID: &str = "com.system76.CosmicTheme.Mode";
 /// Prefix for all theme bundle config IDs.
 pub const NAME: &str = "com.system76.CosmicThemeBundle";
 
+/// Prefix for exported theme bundle package IDs.
+pub(crate) const DEFAULT_PACKAGE_PREFIX: &str = "com.system76.CosmicThemeBundle.";
+
 /// Version of the live background config.
 pub const BACKGROUND_VERSION: u64 = cosmic_bg_config::VERSION;
 
@@ -128,6 +131,22 @@ pub const fn background_id(mode: Mode) -> &'static str {
 /// The config ID for `part` of the bundle with `slug`.
 pub fn bundle_id(slug: &str, part: Part) -> String {
     format!("{NAME}.{slug}.{}", part.suffix())
+}
+
+const MAX_PACKAGE_ID: usize = 80;
+
+/// Whether `id` is a valid theme bundle package ID.
+#[must_use]
+pub(crate) fn is_package_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_PACKAGE_ID
+        && id.contains('.')
+        && id.split('.').all(|segment| {
+            !segment.is_empty()
+                && segment
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        })
 }
 
 /// The directory that holds the cosmic config entries.
@@ -1045,7 +1064,7 @@ impl Store {
             return Err(Error::SystemBundle(slug));
         }
         let package = Package {
-            package_id: format!("{NAME}.{slug}"),
+            package_id: format!("{DEFAULT_PACKAGE_PREFIX}{slug}"),
             version: DEFAULT_PACKAGE_VERSION.to_owned(),
         };
         if self.package_id_in_use(&package.package_id)? {
@@ -1466,14 +1485,16 @@ impl Store {
     }
 
     /// A package identity for a copied-in bundle that does not collide.
-    fn unique_package_id(&self, slug: &str) -> Result<String, Error> {
-        let base = format!("{NAME}.{slug}");
-        if !self.package_id_in_use(&base)? {
-            return Ok(base);
+    fn unique_package_id(&self, package_id: &str) -> Result<String, Error> {
+        if !self.package_id_in_use(package_id)? {
+            return Ok(package_id.to_owned());
         }
         let mut nth = 2;
         loop {
-            let id = format!("{base}.{nth}");
+            let id = format!("{package_id}.{nth}");
+            if !crate::is_package_id(&id) {
+                return Err(Error::PackageInUse(package_id.to_owned()));
+            }
             if !self.package_id_in_use(&id)? {
                 return Ok(id);
             }
