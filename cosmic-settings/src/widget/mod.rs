@@ -154,7 +154,32 @@ pub fn page_list_item<'a, Message: 'static + Clone>(
         .width(Length::Fill)
         .apply(button::custom)
         .padding(0)
-        .class(theme::Button::Transparent)
+        .class(theme::Button::Custom {
+            active: Box::new(|f, t| {
+                use cosmic::widget::button::Catalog;
+                let mut s = t.active(f, false, &theme::Button::Transparent);
+                s.border_radius = t.cosmic().radius_s().into();
+                s
+            }),
+            disabled: Box::new(|t| {
+                use cosmic::widget::button::Catalog;
+                let mut s = t.disabled(&theme::Button::Transparent);
+                s.border_radius = t.cosmic().radius_s().into();
+                s
+            }),
+            hovered: Box::new(|f, t| {
+                use cosmic::widget::button::Catalog;
+                let mut s = t.hovered(f, false, &theme::Button::Transparent);
+                s.border_radius = t.cosmic().radius_s().into();
+                s
+            }),
+            pressed: Box::new(|f, t| {
+                use cosmic::widget::button::Catalog;
+                let mut s = t.pressed(f, false, &theme::Button::Transparent);
+                s.border_radius = t.cosmic().radius_s().into();
+                s
+            }),
+        })
         .on_press(message)
         .width(Length::Fill)
         .into()
