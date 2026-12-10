@@ -711,6 +711,14 @@ battery = Battery
 connected-devices = Connected devices
   .unknown = Unknown device
 
+power-button-led = Power button LED
+    .active-brightness = Active brightness
+    .off-brightness = Powered off brightness
+    .suspend-brightness = Suspended brightness
+    .suspend-mode = Suspended mode
+    .continuous = Continuous
+    .pulse = Pulse
+
 power-mode = Power mode
     .battery = Extended battery life
     .battery-desc = Reduced power usage and silent performance
