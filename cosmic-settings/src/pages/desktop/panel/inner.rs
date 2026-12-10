@@ -251,16 +251,18 @@ pub(crate) fn style<
                                     "number",
                                     HashMap::from_iter(vec![(
                                         "number",
-                                        (panel_config.opacity * 100.0) as i32
+                                        (panel_config.opacity * 100.0).round() as i32
                                     )])
                                 ))
                                 .width(Length::Fixed(22.0))
                                 .align_x(Alignment::Center),
                             )
                             .push(
-                                slider(0..=100, (panel_config.opacity * 100.0) as i32, |v| {
-                                    Message::OpacityRequest(v as f32 / 100.0)
-                                })
+                                slider(
+                                    0..=100,
+                                    (panel_config.opacity * 100.0).round() as i32,
+                                    |v| Message::OpacityRequest(v as f32 / 100.0),
+                                )
                                 .width(Length::Fill)
                                 .apply(container)
                                 .max_width(250),
