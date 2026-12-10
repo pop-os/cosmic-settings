@@ -1,6 +1,6 @@
 mod backend;
 
-use self::backend::{GetCurrentPowerProfile, SetPowerProfile};
+use self::backend::{GetCurrentPowerProfile, SetPowerProfile, get_s76power_daemon_proxy};
 use backend::{Battery, ConnectedDevice, PowerProfile};
 
 use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
@@ -15,6 +15,7 @@ use futures::{SinkExt, StreamExt};
 use itertools::Itertools;
 use slab::Slab;
 use slotmap::SlotMap;
+use std::collections::HashMap;
 use std::hash::Hash;
 use std::iter;
 use std::time::Duration;
@@ -50,6 +51,27 @@ fn format_time(duration: Duration) -> String {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub enum ThelioLedState {
+    On,
+    Off,
+    Suspend,
+}
+
+impl ThelioLedState {
+    fn all() -> &'static [Self] {
+        &[Self::On, Self::Off, Self::Suspend]
+    }
+
+    fn name(&self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+            Self::Suspend => "suspend",
+        }
+    }
+}
+
 pub struct Page {
     entity: page::Entity,
     battery: Battery,
@@ -61,6 +83,8 @@ pub struct Page {
     idle_conf: CosmicIdleConfig,
     backend: Option<backend::PowerBackendEnum>,
     current_power_profile: Option<PowerProfile>,
+    thelio_leds: HashMap<ThelioLedState, (u8, u8)>,
+    thelio_led_mode_labels: Vec<String>,
 }
 
 impl Default for Page {
@@ -89,6 +113,11 @@ impl Default for Page {
             idle_conf,
             backend: None,
             current_power_profile: None,
+            thelio_leds: HashMap::new(),
+            thelio_led_mode_labels: vec![
+                fl!("power-button-led", "continuous"),
+                fl!("power-button-led", "pulse"),
+            ],
         }
     }
 }
@@ -113,6 +142,7 @@ impl page::Page<crate::pages::Message> for Page {
             sections.insert(connected_devices()),
             sections.insert(profiles()),
             sections.insert(power_saving()),
+            sections.insert(thelio_leds()),
         ])
     }
 
@@ -225,6 +255,26 @@ impl page::Page<crate::pages::Message> for Page {
                     Message::BackendAvailabilityCheck(None)
                 }
             }),
+            cosmic::Task::future(async move {
+                let mut thelio_leds = HashMap::new();
+                if let Ok(daemon) = get_s76power_daemon_proxy().await {
+                    for &state in ThelioLedState::all() {
+                        match daemon.get_thelio_led(state.name()).await {
+                            Ok((brightness, mode)) => {
+                                thelio_leds.insert(state, (brightness, mode));
+                            }
+                            Err(err) => {
+                                tracing::warn!(
+                                    "Failed to read brightness and mode for thelio led state {}: {}",
+                                    state.name(),
+                                    err
+                                );
+                            }
+                        }
+                    }
+                }
+                Message::UpdateThelioLeds(thelio_leds)
+            }),
             cosmic::Task::run(
                 stream::channel(
                     1,
@@ -313,6 +363,13 @@ pub enum Message {
     BackendAvailabilityCheck(Option<backend::PowerBackendEnum>),
     CurrentPowerProfileUpdate(PowerProfile),
     Surface(surface::Action<crate::app::Message>),
+    SetThelioLed {
+        state: ThelioLedState,
+        brightness: u8,
+        mode: u8,
+        save: bool,
+    },
+    UpdateThelioLeds(HashMap<ThelioLedState, (u8, u8)>),
 }
 
 impl From<Message> for crate::app::Message {
@@ -409,6 +466,42 @@ impl Page {
             }
             Message::CurrentPowerProfileUpdate(profile) => {
                 self.current_power_profile = Some(profile);
+            }
+            Message::SetThelioLed {
+                state,
+                brightness,
+                mode,
+                save,
+            } => {
+                self.thelio_leds.insert(state, (brightness, mode));
+                if save {
+                    return cosmic::Task::future(async move {
+                        match get_s76power_daemon_proxy().await {
+                            Ok(daemon) => {
+                                match daemon.set_thelio_led(state.name(), brightness, mode).await {
+                                    Ok(()) => {}
+                                    Err(err) => {
+                                        tracing::error!(
+                                            "Failed to set thelio led {}: {}",
+                                            state.name(),
+                                            err
+                                        );
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                tracing::error!(
+                                    "Failed to get system76-power daemon proxy: {:?}",
+                                    err
+                                );
+                            }
+                        }
+                        crate::app::Message::None
+                    });
+                }
+            }
+            Message::UpdateThelioLeds(thelio_leds) => {
+                self.thelio_leds = thelio_leds;
             }
         };
         Task::none()
@@ -637,6 +730,80 @@ fn power_saving() -> Section<crate::pages::Message> {
                     SUSPEND_TIMES,
                     Message::SuspendOnBatteryTimeChange,
                 ));
+            }
+            section
+                .apply(cosmic::Element::from)
+                .map(crate::pages::Message::Power)
+        })
+}
+
+fn thelio_leds() -> Section<crate::pages::Message> {
+    let mut descriptions = Slab::new();
+
+    let active_desc = descriptions.insert(fl!("power-button-led", "active-brightness"));
+    let off_desc = descriptions.insert(fl!("power-button-led", "off-brightness"));
+    let suspend_desc = descriptions.insert(fl!("power-button-led", "suspend-brightness"));
+    let suspend_mode_desc = descriptions.insert(fl!("power-button-led", "suspend-mode"));
+
+    Section::default()
+        .title(fl!("power-button-led"))
+        .descriptions(descriptions)
+        .view::<Page>(move |_binder, page, section| {
+            let descriptions = &section.descriptions;
+            let mut section = settings::section().title(&section.title);
+            for &state in ThelioLedState::all() {
+                let Some((brightness, mode)) = page.thelio_leds.get(&state).copied() else {
+                    continue;
+                };
+                //TODO: get max brightness from dbus
+                let max_brightness = 31;
+                let (label, label_mode_opt) = match state {
+                    ThelioLedState::On => (&descriptions[active_desc], None),
+                    ThelioLedState::Off => (&descriptions[off_desc], None),
+                    ThelioLedState::Suspend => (
+                        &descriptions[suspend_desc],
+                        Some(&descriptions[suspend_mode_desc]),
+                    ),
+                };
+                section = section.add(
+                    settings::item::builder(label).flex_control(
+                        widget::slider(0..=max_brightness, brightness, move |value| {
+                            Message::SetThelioLed {
+                                state,
+                                brightness: value,
+                                mode,
+                                save: false,
+                            }
+                        })
+                        .on_release(Message::SetThelioLed {
+                            state,
+                            brightness,
+                            mode,
+                            save: true,
+                        })
+                        .width(Length::Fill)
+                        .apply(widget::container)
+                        .max_width(250),
+                    ),
+                );
+                if let Some(label_mode) = label_mode_opt {
+                    section = section.add(settings::item(
+                        label_mode,
+                        widget::dropdown::popup_dropdown(
+                            &page.thelio_led_mode_labels,
+                            Some(mode as usize),
+                            move |i| Message::SetThelioLed {
+                                state,
+                                brightness,
+                                mode: i as u8,
+                                save: true,
+                            },
+                            cosmic::iced::window::Id::RESERVED,
+                            Message::Surface,
+                            |a| crate::app::Message::PageMessage(crate::pages::Message::Power(a)),
+                        ),
+                    ));
+                }
             }
             section
                 .apply(cosmic::Element::from)
