@@ -921,3 +921,5 @@ system-and-app-updates = Rojanekirinên pergalê û sepanê
     .schedule = Bernameya rojanekirina xweber
     .automatic-toggle = Rojanekirinên xweber çalak bike
     .notifications-toggle = Agahdariyên rojanekirinê
+no-wallpaper-selected = Wêneya dîwêr nehatiye hilbijartin
+cursor-theme = Rûkara nîşankerê

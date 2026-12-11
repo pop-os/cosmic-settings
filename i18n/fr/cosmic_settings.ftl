@@ -1005,3 +1005,5 @@ system-and-app-updates = Mises à jour système et des applications
     .schedule = Planification des mises à jour automatique
     .automatic-toggle = Activer les mises à jour automatiques
     .notifications-toggle = Notifications de mise à jour
+no-wallpaper-selected = Aucun fond d'écran sélectionné
+cursor-theme = Thème de curseur

@@ -1029,3 +1029,5 @@ system-and-app-updates = System- & programuppdateringar
     .automatic-toggle = Aktivera automatiska uppdateringar
     .notifications-toggle = Uppdateringsaviseringar
 time-weekdays = Veckodagar
+no-wallpaper-selected = Ingen bakgrundsbild vald
+cursor-theme = Pekartema
