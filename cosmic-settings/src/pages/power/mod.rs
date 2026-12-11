@@ -748,6 +748,7 @@ fn thelio_leds() -> Section<crate::pages::Message> {
     Section::default()
         .title(fl!("power-button-led"))
         .descriptions(descriptions)
+        .show_while::<Page>(|page| !page.thelio_leds.is_empty())
         .view::<Page>(move |_binder, page, section| {
             let descriptions = &section.descriptions;
             let mut section = settings::section().title(&section.title);
