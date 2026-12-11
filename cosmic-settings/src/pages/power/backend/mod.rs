@@ -1,3 +1,4 @@
+use cosmic_settings_daemon_subscription::Ups;
 use futures::future::join_all;
 use futures::{FutureExt, Stream, StreamExt};
 use jiff::{Span, SpanRelativeTo, SpanRound, ToSpan, Unit};
@@ -262,6 +263,18 @@ pub async fn get_device_proxy<'a>() -> Result<DeviceProxy<'a>, zbus::Error> {
     }
 }
 
+pub async fn get_battery_proxy<'a>() -> Option<DeviceProxy<'a>> {
+    for device in enumerate_devices().await.ok()? {
+        if device.type_().await == Ok(BatteryType::Battery)
+            && device.power_supply().await.unwrap_or_default()
+        {
+            return Some(device);
+        }
+    }
+
+    None
+}
+
 async fn enumerate_devices<'a>() -> Result<Vec<DeviceProxy<'a>>, zbus::Error> {
     let connection = match Connection::system().await {
         Ok(c) => c,
@@ -328,6 +341,32 @@ impl Battery {
             remaining_duration = time.seconds();
         }
 
+        Self {
+            icon_name: Self::icon_name(percent, is_charging || charged),
+            is_present,
+            percent,
+            is_charging,
+            remaining_duration,
+        }
+    }
+
+    pub fn from_ups(ups: &Ups) -> Self {
+        let percent = ups.percent.clamp(0.0, 100.0);
+
+        Self {
+            icon_name: Self::icon_name(percent, !ups.on_battery),
+            is_present: true,
+            percent,
+            is_charging: !ups.on_battery,
+            remaining_duration: if ups.on_battery {
+                ups.time_to_empty.seconds()
+            } else {
+                Span::default()
+            },
+        }
+    }
+
+    fn icon_name(percent: f64, charging: bool) -> String {
         let battery_percent = if percent > 95.0 {
             100
         } else if percent > 80.0 {
@@ -348,33 +387,32 @@ impl Battery {
             0
         };
         // Due to not having a specific icon for charged we use the charging one
-        let charging = if is_charging || charged {
-            "charging-"
-        } else {
-            ""
-        };
+        let charging = if charging { "charging-" } else { "" };
 
-        let icon_name =
-            format!("cosmic-applet-battery-level-{battery_percent}-{charging}symbolic",);
-
-        Self {
-            icon_name,
-            is_present,
-            percent,
-            is_charging,
-            remaining_duration,
-        }
+        format!("cosmic-applet-battery-level-{battery_percent}-{charging}symbolic",)
     }
 
     pub async fn update_battery() -> Self {
         let proxy = get_device_proxy().await;
 
         if let Ok(proxy) = proxy {
-            return Self::from_device(&proxy).await;
+            return Self::from_display_device(&proxy).await;
         }
 
         Battery::default()
     }
+
+    pub async fn from_display_device(proxy: &DeviceProxy<'_>) -> Self {
+        if proxy.type_().await != Ok(BatteryType::Ups) {
+            return Self::from_device(proxy).await;
+        }
+
+        match get_battery_proxy().await {
+            Some(battery) => Self::from_device(&battery).await,
+            None => Self::default(),
+        }
+    }
+
     pub fn remaining_time(&self) -> String {
         if !self.remaining_duration.is_positive() {
             return String::new();
@@ -429,7 +467,7 @@ impl ConnectedDevice {
         let device_path = proxy.clone().into_inner().path().to_string();
         if matches!(
             device_type,
-            BatteryType::Unknown | BatteryType::LinePower | BatteryType::Battery
+            BatteryType::Unknown | BatteryType::LinePower | BatteryType::Battery | BatteryType::Ups
         ) {
             return None;
         }
@@ -439,7 +477,6 @@ impl ConnectedDevice {
             .unwrap_or(fl!("connected-devices", "unknown"));
         let battery = Battery::from_device(&proxy).await;
         let device_icon = match device_type {
-            BatteryType::Ups => "uninterruptible-power-supply-symbolic",
             BatteryType::Monitor => "display-symbolic",
             BatteryType::Mouse => "input-mouse-symbolic",
             BatteryType::Keyboard => "input-keyboard-symbolic",
