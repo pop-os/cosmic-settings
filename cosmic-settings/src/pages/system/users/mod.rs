@@ -139,8 +139,22 @@ fn prepare_icon_file(path: &Path) -> Result<PathBuf, Box<dyn std::error::Error>>
     tracing::debug!("Icon file size: {} bytes", file_size);
 
     if file_size <= ICON_SIZE_THRESHOLD {
-        tracing::debug!("File size is acceptable, using original file");
-        return Ok(path.to_path_buf());
+        if path.to_str().is_some() {
+            tracing::debug!("File size is acceptable, using original file");
+            return Ok(path.to_path_buf());
+        }
+
+        let mut temp_filename = format!("cosmic-settings-icon-{}", std::process::id());
+        if let Some(extension) = path.extension().and_then(|extension| extension.to_str()) {
+            temp_filename.push('.');
+            temp_filename.push_str(extension);
+        }
+        let temp_path = std::env::temp_dir().join(temp_filename);
+
+        tracing::debug!("File name isn't UTF-8, copying it to: {:?}", temp_path);
+
+        std::fs::copy(path, &temp_path)?;
+        return Ok(temp_path);
     }
 
     tracing::info!(
@@ -536,10 +550,13 @@ impl Page {
                         }
                     };
 
-                    let result = request_permission_on_denial(&conn, || {
-                        user.set_icon_file(icon_path.to_str().unwrap())
-                    })
-                    .await;
+                    let Some(icon_path) = icon_path.to_str() else {
+                        tracing::error!(?icon_path, "icon path is not UTF-8");
+                        return Message::None;
+                    };
+
+                    let result =
+                        request_permission_on_denial(&conn, || user.set_icon_file(icon_path)).await;
 
                     if let Err(why) = result {
                         tracing::error!(?why, "failed to set profile icon");
