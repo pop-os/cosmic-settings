@@ -146,7 +146,7 @@ pub fn cache_dir() -> Option<PathBuf> {
 pub async fn load_each_from_path(
     path: PathBuf,
 ) -> Pin<Box<dyn Send + Stream<Item = (PathBuf, RgbaImage, RgbaImage)>>> {
-    let candidate_paths: Vec<_> = WalkDir::new(path)
+    let mut candidate_paths: Vec<_> = WalkDir::new(path)
         .max_depth(3)
         .follow_links(true)
         .into_iter()
@@ -154,6 +154,12 @@ pub async fn load_each_from_path(
         .filter(|entry| entry.file_type().is_file())
         .map(|entry| entry.path().to_path_buf())
         .collect();
+
+    candidate_paths.sort_by(|a, b| {
+        let a_name = a.file_name().map(|n| n.to_string_lossy().to_lowercase());
+        let b_name = b.file_name().map(|n| n.to_string_lossy().to_lowercase());
+        a_name.cmp(&b_name).then_with(|| a.cmp(b))
+    });
 
     let future = futures_util::stream::iter(candidate_paths)
         .map(|path| {
