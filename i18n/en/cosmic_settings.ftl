@@ -1084,6 +1084,26 @@ legacy-app-global-shortcuts = Global shortcuts in X11 applications
     .all = All keys
     .mouse = Mouse button events in X11 applications
 
+legacy-app-input-emulation = Input emulation in X11 applications
+    .desc = Some X11 applications, like Steam Input or automation tools, emulate keyboard and mouse input. Emulated input can reach any window, so COSMIC asks before allowing it. Applications are identified by the name they report, which is not verified.
+    .allow-all = Allow all X11 applications without asking
+    .allow-all-desc = Applications you denied are still denied.
+    .apps = Application permissions
+    .apps-count = { $count ->
+        [0] None
+        [one] 1 application
+       *[other] { $count } applications
+    }
+    .remembered = Remembered applications
+    .remembered-desc = These answers are kept after you log out.
+    .empty = No remembered applications. Choose “Remember my choice” when an application asks, and it will appear here.
+    .allow = Allow
+    .deny = Deny
+    .remove = Forget
+    .session = This session
+    .session-desc = These answers last until you log out. The application will ask again next time.
+    .remember = Remember
+
 legacy-app-scaling = X11 window system application scaling
     .scaled-gaming = Optimize for gaming and full-screen apps
     .gaming-description = X11 applications may appear slightly larger/smaller compared to Wayland apps
