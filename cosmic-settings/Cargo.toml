@@ -38,6 +38,7 @@ cosmic-settings-accessibility-subscription = { path = "../subscriptions/accessib
 cosmic-settings-a11y-manager-subscription = { path = "../subscriptions/a11y-manager", optional = true }
 cosmic-settings-airplane-mode-subscription = { path = "../subscriptions/airplane-mode", optional = true }
 cosmic-settings-bluetooth-subscription = { path = "../subscriptions/bluetooth", optional = true }
+cosmic-settings-daemon-subscription = { path = "../subscriptions/settings-daemon", optional = true }
 cosmic-settings-sound = { path = "../pages/sound", optional = true }
 cosmic-settings-upower-subscription = { path = "../subscriptions/upower", optional = true }
 cosmic-settings-wallpaper = { path = "../pages/wallpapers" }
@@ -183,7 +184,11 @@ page-input = [
 ]
 page-legacy-applications = ["cosmic-comp-config", "dep:cosmic-randr"]
 page-networking = ["xdg-portal", "dep:nmrs", "dep:secret-service", "dep:zbus"]
-page-power = ["dep:upower-zbus", "dep:zbus"]
+page-power = [
+    "dep:cosmic-settings-daemon-subscription",
+    "dep:upower-zbus",
+    "dep:zbus",
+]
 page-region = [
     "gettext",
     "dep:locales-rs",

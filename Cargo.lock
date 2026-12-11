@@ -1585,6 +1585,7 @@ dependencies = [
  "cosmic-settings-bluetooth-subscription",
  "cosmic-settings-config",
  "cosmic-settings-daemon-config",
+ "cosmic-settings-daemon-subscription",
  "cosmic-settings-page",
  "cosmic-settings-sound",
  "cosmic-settings-upower-subscription",
