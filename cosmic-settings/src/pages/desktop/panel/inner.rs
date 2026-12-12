@@ -522,9 +522,8 @@ impl PageInner {
             Message::Output(i) => {
                 if i == 0 {
                     _ = panel_config.set_output(helper, CosmicPanelOuput::All);
-                } else {
-                    _ = panel_config
-                        .set_output(helper, CosmicPanelOuput::Name(self.outputs[i].clone()));
+                } else if let Some(output) = self.outputs.get(i) {
+                    _ = panel_config.set_output(helper, CosmicPanelOuput::Name(output.clone()));
                 }
             }
             Message::AnchorGap(enabled) => {
