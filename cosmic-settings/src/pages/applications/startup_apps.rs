@@ -1,7 +1,6 @@
-use cosmic::app::ContextDrawer;
 use cosmic::iced::{Alignment, Length};
 use cosmic::widget::text_input::focus;
-use cosmic::widget::{button, icon, settings, text};
+use cosmic::widget::{ContextDrawer, button, icon, settings, text};
 use cosmic::{Apply, Element, Task, task, widget};
 use cosmic_settings_page::section::Entity;
 use cosmic_settings_page::{self as page, Content, Info, Section};
@@ -116,7 +115,7 @@ impl page::Page<crate::pages::Message> for Page {
         Some(vec![sections.insert(apps())])
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         match &self.context {
             Some(Context::AddApplication(directory_type)) => {
                 let search = widget::search_input("", &self.application_search)
@@ -125,16 +124,14 @@ impl page::Page<crate::pages::Message> for Page {
                     .id(ADD_APPLICATION_SEARCH.clone())
                     .apply(Element::from);
 
-                Some(
-                    cosmic::app::context_drawer(
-                        self.add_application_context_view(directory_type.clone()),
-                        crate::pages::Message::CloseContextDrawer,
-                    )
-                    .title(fl!("startup-apps", "add-startup-app"))
-                    .header(search),
+                cosmic::widget::context_drawer(
+                    self.add_application_context_view(directory_type.clone()),
+                    crate::pages::Message::CloseContextDrawer,
                 )
+                .title(fl!("startup-apps", "add-startup-app"))
+                .header(search)
             }
-            None => None,
+            None => cosmic::widget::context_drawer_disabled(),
         }
     }
 
@@ -357,8 +354,20 @@ impl Page {
         let search_input = &self.application_search.trim().to_lowercase();
 
         if let Some(startup_apps) = &self.cached_startup_apps {
+            let all_startup_apps: HashSet<(&str, PathBuf)> = startup_apps
+                .apps
+                .values()
+                .flatten()
+                .map(|app| {
+                    (
+                        app.appid.as_str(),
+                        std::fs::read_link(app.path.clone()).unwrap_or(app.path.clone()),
+                    )
+                })
+                .collect();
             for app in &startup_apps.all_apps {
-                if let Some(name) = app.name(&startup_apps.locales)
+                if !all_startup_apps.contains(&(app.appid.as_str(), app.path.clone()))
+                    && let Some(name) = app.name(&startup_apps.locales)
                     && let Some(exec) = app.exec()
                     && (search_input.is_empty()
                         || exec.to_lowercase().contains(search_input)

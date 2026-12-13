@@ -1,9 +1,10 @@
-use cosmic::app::{ContextDrawer, context_drawer};
 use cosmic::cosmic_config::ConfigSet;
 use cosmic::cosmic_theme::Spacing;
 use cosmic::iced::core::{Color, Length};
 use cosmic::widget::color_picker::ColorPickerUpdate;
-use cosmic::widget::{ColorPickerModel, container, flex_row, icon, settings, text};
+use cosmic::widget::{
+    ColorPickerModel, ContextDrawer, container, context_drawer, flex_row, icon, settings, text,
+};
 use cosmic::{Apply, Element, Task, task, widget};
 use cosmic_config::ConfigGet;
 use std::sync::Arc;
@@ -461,11 +462,14 @@ impl Content {
         &self,
         context_view: Option<ContextView>,
         wrap: F,
-    ) -> Option<ContextDrawer<'_, crate::pages::Message>>
+    ) -> ContextDrawer<'_, crate::pages::Message>
     where
         F: Fn(super::Message) -> crate::pages::Message + Clone + 'static,
     {
-        Some(match context_view? {
+        let Some(context_view) = context_view else {
+            return cosmic::widget::context_drawer_disabled();
+        };
+        match context_view {
             ContextView::AccentWindowHint => context_drawer(
                 color_picker_context_view(
                     None,
@@ -575,7 +579,7 @@ impl Content {
                 self.shadow_and_corners(),
                 crate::pages::Message::CloseContextDrawer,
             ),
-        })
+        }
     }
 
     pub fn icon_theme_choices<F>(&self, wrap: F) -> Element<'_, crate::pages::Message>

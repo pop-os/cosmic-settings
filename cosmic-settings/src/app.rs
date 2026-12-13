@@ -23,7 +23,6 @@ use crate::subscription::desktop_files;
 use crate::widget::{page_title, search_header};
 #[cfg(feature = "page-input")]
 use crate::{KeyboardCommands, ShortcutsCommands};
-use cosmic::app::context_drawer::ContextDrawer;
 use cosmic::app::{Core, Task};
 #[cfg(feature = "wayland")]
 use cosmic::cctk::{sctk::output::OutputInfo, wayland_client::protocol::wl_output::WlOutput};
@@ -31,8 +30,8 @@ use cosmic::iced::event::{self, PlatformSpecific};
 use cosmic::iced::{self, Length, Subscription, keyboard, window};
 use cosmic::prelude::*;
 use cosmic::widget::{
-    button, column, container, flex_row, icon, id_container, nav_bar, scrollable, segmented_button,
-    settings, text_input,
+    ContextDrawer, button, column, container, flex_row, icon, id_container, nav_bar, scrollable,
+    segmented_button, settings, text_input,
 };
 use cosmic::{Element, surface};
 #[cfg(feature = "cosmic-comp-config")]
@@ -904,7 +903,7 @@ impl cosmic::Application for SettingsApp {
                 return cosmic::command::set_theme(t);
             }
             Message::OpenContextDrawer(page) => {
-                self.core.window.show_context = true;
+                self.core.set_show_context(true);
                 self.active_context_page = Some(page);
             }
             Message::WallpaperPage(mode) => {
@@ -961,23 +960,18 @@ impl cosmic::Application for SettingsApp {
         panic!("unknown window ID: {id:?}");
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, Message>> {
-        if self.core.window.show_context {
-            self.active_context_page.and_then(|context_page| {
-                self.pages.context_drawer(context_page).map(|cd| {
-                    let cd = cd.map(Message::from);
+    fn context_drawer(&self) -> ContextDrawer<'_, Message> {
+        self.active_context_page
+            .map(|context_page| {
+                let cd = self.pages.context_drawer(context_page).map(Message::from);
 
-                    // TODO: The page should handle this?
-                    if let Some(title) = self.context_title.as_ref() {
-                        cd.title(title)
-                    } else {
-                        cd
-                    }
-                })
+                if let Some(title) = self.context_title.as_ref() {
+                    cd.title(title)
+                } else {
+                    cd
+                }
             })
-        } else {
-            None
-        }
+            .unwrap_or_else(|| cosmic::widget::context_drawer_disabled())
     }
 
     fn dialog(&self) -> Option<Element<'_, Self::Message>> {
@@ -1071,8 +1065,7 @@ impl SettingsApp {
     }
 
     fn close_context_drawer(&mut self) -> Task<Message> {
-        self.core.window.show_context = false;
-        self.active_context_page = None;
+        self.core.set_show_context(false);
         self.pages
             .on_context_drawer_close(self.active_page)
             .unwrap_or(iced::Task::none())

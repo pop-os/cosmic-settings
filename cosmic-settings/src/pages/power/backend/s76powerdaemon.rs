@@ -28,6 +28,8 @@ pub trait PowerDaemon {
 
     fn get_switchable(&self) -> zbus::Result<bool>;
 
+    fn get_thelio_led(&self, name: &str) -> zbus::Result<(u8, u8)>;
+
     fn performance(&self) -> zbus::Result<()>;
 
     fn set_charge_thresholds(&self, thresholds: &(u8, u8)) -> zbus::Result<()>;
@@ -35,6 +37,8 @@ pub trait PowerDaemon {
     fn set_graphics(&self, vendor: &str) -> zbus::Result<()>;
 
     fn set_graphics_power(&self, power: bool) -> zbus::Result<()>;
+
+    fn set_thelio_led(&self, name: &str, brightness: u8, mode: u8) -> zbus::Result<()>;
 
     #[zbus(signal)]
     fn hot_plug_detect(&self, port: u64) -> zbus::Result<()>;

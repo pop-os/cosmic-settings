@@ -6,7 +6,6 @@ pub mod arrangement;
 
 use crate::{app, pages};
 use arrangement::Arrangement;
-use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
 use cosmic::iced::widget::scrollable::RelativeOffset;
 use cosmic::iced::{Alignment, Length, stream, time};
 use cosmic::widget::{
@@ -678,7 +677,9 @@ impl Page {
         let mut active_tab_pos: u16 = 0;
 
         self.active_display = OutputKey::null();
-        self.display_tabs = Default::default();
+        self.display_tabs = segmented_button::Model::builder()
+            .text_ellipsize_end()
+            .build();
         self.mirror_map = SecondaryMap::new();
         self.list = list;
 
@@ -1370,7 +1371,6 @@ pub fn display_configuration() -> Section<crate::pages::Message> {
             if page.list.outputs.len() > 1 {
                 let display_switcher = tab_bar::horizontal(&page.display_tabs)
                     .button_alignment(Alignment::Center)
-                    .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
                     .on_activate(Message::Display);
 
                 let mut display_enable = if page

@@ -14,7 +14,7 @@ pub mod theme_bundles;
 pub mod theme_manager;
 pub mod wallpaper;
 
-use cosmic::app::ContextDrawer;
+use cosmic::widget::ContextDrawer;
 //TODO: use embedded cosmic-files for portability
 use cosmic::config::CosmicTk;
 use cosmic::cosmic_config::{Config, ConfigSet, CosmicConfigEntry};
@@ -895,7 +895,7 @@ impl page::Page<crate::pages::Message> for Page {
             })
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         self.drawer
             .context_drawer(self.context_view, crate::pages::Message::Appearance)
     }

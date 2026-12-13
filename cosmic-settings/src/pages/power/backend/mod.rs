@@ -142,7 +142,8 @@ impl GetCurrentPowerProfile for S76Backend {
     }
 }
 
-async fn get_s76power_daemon_proxy<'a>() -> Result<s76powerdaemon::PowerDaemonProxy<'a>, ()> {
+pub(crate) async fn get_s76power_daemon_proxy<'a>()
+-> Result<s76powerdaemon::PowerDaemonProxy<'a>, ()> {
     let connection = match Connection::system().await {
         Ok(c) => c,
         Err(e) => {

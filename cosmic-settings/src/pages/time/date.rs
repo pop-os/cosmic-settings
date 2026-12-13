@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::widget::selection_context_item;
-use cosmic::app::ContextDrawer;
 use cosmic::cosmic_config::{self, ConfigGet, ConfigSet};
 use cosmic::iced::core::text::Wrapping;
-use cosmic::widget::{self, dropdown, settings};
+use cosmic::widget::{self, ContextDrawer, dropdown, settings};
 use cosmic::{Apply, Element, Task, surface};
 use cosmic_settings_page::{self as page, Section, section};
 use icu::calendar::types::Weekday;
@@ -182,35 +181,30 @@ impl page::Page<crate::pages::Message> for Page {
         .map(crate::pages::Message::DateAndTime)
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         if self.timezone_context {
             let search = widget::search_input("", &self.timezone_search)
                 .on_input(Message::TimezoneSearch)
                 .on_clear(Message::TimezoneSearch(String::new()))
                 .apply(Element::from)
                 .map(crate::pages::Message::DateAndTime);
-
-            return Some(
-                cosmic::app::context_drawer(
-                    self.timezone_context_view()
-                        .map(crate::pages::Message::from),
-                    crate::pages::Message::CloseContextDrawer,
-                )
-                .title(fl!("time-zone"))
-                .header(search),
-            );
+            cosmic::widget::context_drawer(
+                self.timezone_context_view()
+                    .map(crate::pages::Message::from),
+                crate::pages::Message::CloseContextDrawer,
+            )
+            .title(fl!("time-zone"))
+            .header(search)
         } else if self.date_time_applet_context {
-            return Some(
-                cosmic::app::context_drawer(
-                    self.date_time_applet_view()
-                        .map(crate::pages::Message::from),
-                    crate::pages::Message::CloseContextDrawer,
-                )
-                .title(fl!("date-time-applet-settings-title")),
-            );
+            cosmic::widget::context_drawer(
+                self.date_time_applet_view()
+                    .map(crate::pages::Message::from),
+                crate::pages::Message::CloseContextDrawer,
+            )
+            .title(fl!("date-time-applet-settings-title"))
+        } else {
+            cosmic::widget::context_drawer_disabled()
         }
-
-        None
     }
 }
 
