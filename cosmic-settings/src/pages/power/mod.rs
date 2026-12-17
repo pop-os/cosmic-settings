@@ -1,6 +1,6 @@
 mod backend;
 
-use self::backend::{GetCurrentPowerProfile, SetPowerProfile, get_s76power_daemon_proxy};
+use self::backend::{GetCurrentPowerProfile, PowerDaemonProxy, SetPowerProfile, get_s76power_daemon_proxy};
 use backend::{Battery, ConnectedDevice, PowerProfile};
 
 use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
@@ -19,7 +19,33 @@ use std::collections::HashMap;
 use std::hash::Hash;
 use std::iter;
 use std::time::Duration;
+use tokio::sync::watch;
 use upower_zbus::DeviceProxy;
+
+#[derive(Clone, Copy, Debug)]
+struct ThelioLedValue {
+    pub brightness: u8,
+    pub mode: u8,
+    pub save: bool,
+}
+
+fn thelio_led_value(daemon: PowerDaemonProxy<'static>, state: ThelioLedState, value: ThelioLedValue) -> watch::Sender<ThelioLedValue> {
+    let (sender, mut receiver) = watch::channel(value);
+    tokio::spawn(async move {
+        while let Ok(()) = receiver.changed().await {
+            let value = *receiver.borrow_and_update();
+            let res = if value.save {
+                daemon.set_thelio_led(state.name(), value.brightness, value.mode).await
+            } else {
+                daemon.set_thelio_led_no_save(state.name(), value.brightness, value.mode).await
+            };
+            if let Err(err) = res {
+                tracing::error!("Failed to set thelio led {}: {err}", state.name());
+            }
+        }
+    });
+    sender
+}
 
 static SCREEN_OFF_TIMES: &[Duration] = &[
     Duration::from_secs(2 * 60),
@@ -83,7 +109,7 @@ pub struct Page {
     idle_conf: CosmicIdleConfig,
     backend: Option<backend::PowerBackendEnum>,
     current_power_profile: Option<PowerProfile>,
-    thelio_leds: HashMap<ThelioLedState, (u8, u8)>,
+    thelio_leds: HashMap<ThelioLedState, (ThelioLedValue, watch::Sender<ThelioLedValue>)>,
     thelio_led_mode_labels: Vec<String>,
 }
 
@@ -261,7 +287,13 @@ impl page::Page<crate::pages::Message> for Page {
                     for &state in ThelioLedState::all() {
                         match daemon.get_thelio_led(state.name()).await {
                             Ok((brightness, mode)) => {
-                                thelio_leds.insert(state, (brightness, mode));
+                                let value = ThelioLedValue {
+                                    brightness,
+                                    mode,
+                                    save: false,
+                                };
+                                let sender = thelio_led_value(daemon.clone(), state, value);
+                                thelio_leds.insert(state, (value, sender));
                             }
                             Err(err) => {
                                 tracing::warn!(
@@ -369,7 +401,7 @@ pub enum Message {
         mode: u8,
         save: bool,
     },
-    UpdateThelioLeds(HashMap<ThelioLedState, (u8, u8)>),
+    UpdateThelioLeds(HashMap<ThelioLedState, (ThelioLedValue, watch::Sender<ThelioLedValue>)>),
 }
 
 impl From<Message> for crate::app::Message {
@@ -473,31 +505,17 @@ impl Page {
                 mode,
                 save,
             } => {
-                self.thelio_leds.insert(state, (brightness, mode));
-                if save {
-                    return cosmic::Task::future(async move {
-                        match get_s76power_daemon_proxy().await {
-                            Ok(daemon) => {
-                                match daemon.set_thelio_led(state.name(), brightness, mode).await {
-                                    Ok(()) => {}
-                                    Err(err) => {
-                                        tracing::error!(
-                                            "Failed to set thelio led {}: {}",
-                                            state.name(),
-                                            err
-                                        );
-                                    }
-                                }
-                            }
-                            Err(err) => {
-                                tracing::error!(
-                                    "Failed to get system76-power daemon proxy: {:?}",
-                                    err
-                                );
-                            }
-                        }
-                        crate::app::Message::None
-                    });
+                let Some((value, sender)) = self.thelio_leds.get_mut(&state) else {
+                    return Task::none();
+                };
+                *value = ThelioLedValue {
+                    brightness,
+                    mode,
+                    save,
+                };
+                // Update DBus if saving change, or show dynamically for `On` state
+                if save || state == ThelioLedState::On {
+                    let _ = sender.send(*value);
                 }
             }
             Message::UpdateThelioLeds(thelio_leds) => {
@@ -753,7 +771,7 @@ fn thelio_leds() -> Section<crate::pages::Message> {
             let descriptions = &section.descriptions;
             let mut section = settings::section().title(&section.title);
             for &state in ThelioLedState::all() {
-                let Some((brightness, mode)) = page.thelio_leds.get(&state).copied() else {
+                let Some(ThelioLedValue { brightness, mode,.. }) = page.thelio_leds.get(&state).map(|(v, _)| *v) else {
                     continue;
                 };
                 //TODO: get max brightness from dbus

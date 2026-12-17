@@ -6,6 +6,7 @@ use zbus::{Connection, ObjectPath};
 
 mod ppdaemon;
 mod s76powerdaemon;
+pub use s76powerdaemon::PowerDaemonProxy;
 
 pub trait SetPowerProfile {
     async fn set_power_profile(&self, profile: PowerProfile);
