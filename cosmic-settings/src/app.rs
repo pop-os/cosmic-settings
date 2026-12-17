@@ -640,7 +640,7 @@ impl cosmic::Application for SettingsApp {
 
                 crate::pages::Message::StartupApps(message) => {
                     if let Some(page) = self.pages.page_mut::<applications::startup_apps::Page>() {
-                        return page.update(message).map(Into::into);
+                        return page.update(&mut self.core, message).map(Into::into);
                     }
                 }
 
