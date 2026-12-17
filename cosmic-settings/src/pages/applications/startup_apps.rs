@@ -27,7 +27,7 @@ pub struct Page {
     on_enter_handle: Option<cosmic::iced::task::Handle>,
     cached_startup_apps: Option<CachedApps>,
     application_search: String,
-    context: Option<Context>,
+    context: Context,
     app_to_remove: Option<DesktopEntry>,
     target_directory_type: Option<DirectoryType>,
 }
@@ -39,7 +39,7 @@ impl Default for Page {
             on_enter_handle: None,
             cached_startup_apps: None,
             application_search: String::new(),
-            context: None,
+            context: Context::AddApplication(DirectoryType::User),
             app_to_remove: None,
             target_directory_type: None,
         }
@@ -117,7 +117,7 @@ impl page::Page<crate::pages::Message> for Page {
 
     fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         match &self.context {
-            Some(Context::AddApplication(directory_type)) => {
+            Context::AddApplication(directory_type) => {
                 let search = widget::search_input("", &self.application_search)
                     .on_input(|i| Message::ApplicationSearch(i).into())
                     .on_clear(Message::ApplicationSearch(String::new()).into())
@@ -131,7 +131,6 @@ impl page::Page<crate::pages::Message> for Page {
                 .title(fl!("startup-apps", "add-startup-app"))
                 .header(search)
             }
-            None => cosmic::widget::context_drawer_disabled(),
         }
     }
 
@@ -214,7 +213,7 @@ impl page::Page<crate::pages::Message> for Page {
 }
 
 impl Page {
-    pub fn update(&mut self, message: Message) -> Task<crate::Message> {
+    pub fn update(&mut self, core: &mut cosmic::Core, message: Message) -> Task<crate::Message> {
         match message {
             Message::UpdateStartupApplications(cached_apps) => {
                 self.cached_startup_apps = Some(cached_apps);
@@ -223,7 +222,7 @@ impl Page {
                 self.application_search = search;
             }
             Message::ShowApplicationSidebar(directory_type) => {
-                self.context = Some(Context::AddApplication(directory_type));
+                self.context = Context::AddApplication(directory_type);
                 return cosmic::task::message(crate::app::Message::OpenContextDrawer(self.entity))
                     .chain(task::message(Message::FocusAddApplicationSearch));
             }
@@ -264,7 +263,7 @@ impl Page {
                     }
                 }
 
-                self.context = None;
+                return cosmic::Task::done(crate::pages::Message::CloseContextDrawer.into());
             }
             Message::RemoveStartupApplication(directory_type, app, confirm) => {
                 if !confirm {
@@ -310,33 +309,29 @@ impl Page {
                     }
                     self.app_to_remove = None;
                     self.target_directory_type = None;
-                    self.context = None;
                 }
             }
             Message::CancelRemoveStartupApplication => {
                 self.app_to_remove = None;
                 self.target_directory_type = None;
-                self.context = None;
             }
-            Message::FocusAddApplicationSearch => {
+            Message::FocusAddApplicationSearch if core.show_context() => {
                 // retry until the widget is in the tree and focused or the dialog is removed.
-                if matches!(self.context, Some(Context::AddApplication(_))) {
-                    return cosmic::iced::runtime::task::widget(
-                        cosmic::iced::core::widget::operation::focusable::find_focused(),
-                    )
-                    .collect()
-                    .then(|id| {
-                        if id
-                            .first()
-                            .is_some_and(|id| *id == ADD_APPLICATION_SEARCH.clone())
-                        {
-                            Task::none()
-                        } else {
-                            focus(ADD_APPLICATION_SEARCH.clone())
-                                .chain(task::message(Message::FocusAddApplicationSearch))
-                        }
-                    });
-                }
+                return cosmic::iced::runtime::task::widget(
+                    cosmic::iced::core::widget::operation::focusable::find_focused(),
+                )
+                .collect()
+                .then(|id| {
+                    if id
+                        .first()
+                        .is_some_and(|id| *id == ADD_APPLICATION_SEARCH.clone())
+                    {
+                        Task::none()
+                    } else {
+                        focus(ADD_APPLICATION_SEARCH.clone())
+                            .chain(task::message(Message::FocusAddApplicationSearch))
+                    }
+                });
             }
             _ => {}
         }
