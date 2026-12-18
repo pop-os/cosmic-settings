@@ -719,6 +719,10 @@ power-button-led = Power button LED
     .continuous = Continuous
     .pulse = Pulse
 
+ups = UPS
+    .shut-down-at = Shut down when the UPS battery reaches
+    .hibernate = Hibernate instead of shutting down
+
 power-mode = Power mode
     .battery = Extended battery life
     .battery-desc = Reduced power usage and silent performance
