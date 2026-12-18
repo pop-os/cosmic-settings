@@ -407,6 +407,13 @@ impl page::Page<crate::pages::Message> for Page {
             .description(fl!("appearance", "description"))
     }
 
+    #[allow(unused)]
+    #[inline]
+    fn on_context_drawer_close(&mut self) -> Task<crate::pages::Message> {
+        self.drawer.closed();
+        Task::none()
+    }
+
     fn content(
         &self,
         sections: &mut SlotMap<section::Entity, Section<crate::pages::Message>>,
