@@ -173,6 +173,7 @@ impl Content {
     }
 
     pub fn preserve_from(&mut self, previous: &mut Content) {
+        std::mem::swap(&mut self.custom_accent, &mut previous.custom_accent);
         self.font_config
             .take_families_from(&mut previous.font_config);
 
@@ -183,6 +184,10 @@ impl Content {
         self.cursor_themes = std::mem::take(&mut previous.cursor_themes);
         self.icon_theme_name = std::mem::take(&mut previous.icon_theme_name);
         self.cursor_theme_name = std::mem::take(&mut previous.cursor_theme_name);
+    }
+
+    pub fn closed(&mut self) {
+        self.context_view = None;
     }
 
     pub fn update_font(
