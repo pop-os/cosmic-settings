@@ -857,7 +857,7 @@ startup-apps = Automaticky spouštěné aplikace
     .remove-dialog-description = Odstranit tuto aplikaci z automatického spouštění?
     .add-startup-app = Přidat aplikaci pro spouštění
 legacy-applications = Kompatibilita aplikací X11
-legacy-app-global-shortcuts = Globální zkratky aplikací X11
+legacy-app-global-shortcuts = Globální zkratky v aplikacích X11
     .desc = Globální zkratky umožňují, aby stisky kláves a události tlačítek myši provedené v aplikacích byly rozpoznány i jinými aplikacemi, například pro funkce typu push-to-talk nebo push-to-mute. Ve výchozím nastavení jsou v aplikacích X11 zakázány, aby jiné aplikace nemohly sledovat stisky kláves a události myši obsahující citlivé informace.
     .none = Žádné klávesy
     .modifiers = Modifikátory (Super, Shift, Control, Alt)
@@ -996,3 +996,33 @@ system-and-app-updates = Aktualizace systému a aplikací
     .notifications-toggle = Upozornění na aktualizace
 decoration-preference = Používat systémové záhlaví oken (pokud je to možné)
     .desc = V některých případech mohou aplikace používat vlastní záhlaví oken
+cursor-theme = Motiv kurzoru
+no-wallpaper-selected = Není vybrána žádná tapeta
+power-button-led = Kontrolka LED pro tlačítko napájení
+    .active-brightness = Jas při zapnutí
+    .off-brightness = Jas při vypnutí
+    .suspend-brightness = Jas při uspání
+    .suspend-mode = Režim uspání
+    .continuous = Nepřetržitě
+    .pulse = Pulzování
+legacy-app-input-emulation = Emulace vstupu v aplikacích X11
+    .desc = Některé aplikace X11, například Steam Input nebo nástroje pro automatizaci, emulují vstup klávesnice a myši. Emulovaný vstup může být doručen jakémukoliv oknu, proto se COSMIC před jeho povolením nejprve zeptá. Aplikace jsou identifikovány podle názvu, který samy uvádějí, ten však není ověřován.
+    .allow-all = Povolit všechny aplikace X11 bez dotazování
+    .allow-all-desc = Aplikace, kterým jste přístup zamítli, zůstanou i nadále zamítnuté.
+    .apps = Oprávnění aplikací
+    .apps-count =
+        { $count ->
+            [0] Žádné
+            [one] 1 aplikace
+            [few] { $count } aplikace
+           *[other] { $count } aplikací
+        }
+    .remembered = Zapamatované aplikace
+    .remembered-desc = Tato rozhodnutí zůstanou zachována i po vašem odhlášení.
+    .empty = Žádné zapamatované aplikace. Až se vás aplikace zeptá, zvolte „Zapamatovat si mou volbu“ a aplikace se zde zobrazí.
+    .allow = Povolit
+    .deny = Nepovolovat
+    .remove = Zapomenout
+    .session = Pouze tato relace
+    .session-desc = Tato rozhodnutí platí pouze do vašeho odhlášení. Při příštím spuštění se aplikace zeptá znovu.
+    .remember = Zapamatovat
