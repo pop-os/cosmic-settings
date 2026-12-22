@@ -1017,3 +1017,32 @@ system-and-app-updates = Rendszer- és alkalmazásfrissítések
     .schedule = Automatikus frissítések ütemezése
     .automatic-toggle = Automatikus frissítések engedélyezése
     .notifications-toggle = Frissítési értesítések
+no-wallpaper-selected = Nincs háttérkép kiválasztva
+cursor-theme = Egérmutató témája
+power-button-led = Bekapcsológomb LED-je
+    .active-brightness = Fényerő bekapcsolt állapotban
+    .off-brightness = Fényerő kikapcsolt állapotban
+    .suspend-brightness = Fényerő alvó állapotban
+    .suspend-mode = Alvó állapot módja
+    .continuous = Folyamatos
+    .pulse = Pulzáló
+legacy-app-input-emulation = Bemenetemuláció X11-alkalmazásokban
+    .desc = Egyes X11-alkalmazások, például a Steam Bevitel és az automatizáló eszközök, billentyűzet- és egérbemenetet emulálnak. Az emulált bemenet bármelyik ablakhoz eljuthat, ezért a COSMIC előzetes engedélyt kér. Az alkalmazások az általuk megadott név alapján vannak azonosítva, ezt a nevet azonban a rendszer nem ellenőrzi.
+    .allow-all = Minden X11-alkalmazás engedélyezése rákérdezés nélkül
+    .allow-all-desc = A korábban letiltott alkalmazások továbbra is tiltva maradnak.
+    .apps = Alkalmazásengedélyek
+    .apps-count =
+        { $count ->
+            [0] Nincs
+            [one] 1 alkalmazás
+           *[other] { $count } alkalmazás
+        }
+    .remembered = Megjegyzett alkalmazások
+    .remembered-desc = Ezek a beállítások kijelentkezés után is megmaradnak.
+    .empty = Nincsenek megjegyzett alkalmazások. Amikor egy alkalmazás engedélyt kér, válaszd a „Választás megjegyzése” lehetőséget, hogy megjelenjen itt.
+    .allow = Engedélyezés
+    .deny = Tiltás
+    .remove = Elfelejtés
+    .session = Ez a munkamenet
+    .session-desc = Ezek a beállítások csak a kijelentkezésig érvényesek. Az alkalmazás legközelebb ismét engedélyt kér.
+    .remember = Megjegyzés

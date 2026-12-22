@@ -182,6 +182,7 @@ accessibility = Dostępność
     .color-filters = Filtry kolorów
     .shake-cursor = Porusz energicznie kursorem by go znaleźć
     .shake-cursor-desc = Szybko ruszaj myszką by czasowo powiększyć kursor
+    .cursor-size = Rozmiar kursora
 hearing = Słuchanie
     .mono = Odtwarzaj dźwięk stereo jako mono
 default = Domyślne
@@ -1030,3 +1031,33 @@ system-and-app-updates = Aktualizacje systemu i aplikacji
     .schedule = Automatyczny harmonogram aktualizacji
     .automatic-toggle = Włącz automatyczne aktualizacje
     .notifications-toggle = Powiadomienia o aktualizacjach
+no-wallpaper-selected = Nie wybrano tapety
+cursor-theme = Motyw wskaźnika
+power-button-led = LEDy przycisku zasilania
+    .active-brightness = Jasność w trakcie aktywności
+    .off-brightness = Jasność po wyłączeniu
+    .suspend-brightness = Jasność podczas wstrzymania
+    .suspend-mode = Tryb wstrzymania
+    .continuous = Ciągła
+    .pulse = Pulsująca
+legacy-app-input-emulation = Emulacja danych wejściowych w aplikacjach X11
+    .desc = Pewne aplikacje X11, jak dane wejściowe Steama lub narzędzia automatyzacji, emulują wejście myszki i klawiatury. Emulowane dane wejściowe mogą mieć dostęp do innych okien, więc COSMIC pyta o pozwolenie przed jego wydaniem. Aplikacje są identyfikowane przez nazwę, którą podają, a która jest nieweryfikowalna.
+    .allow-all = Pozwalaj wszystkim aplikacjom X11 bez pytania
+    .allow-all-desc = Aplikacje którym odmówiono dalej nie otrzymają pozwolenia
+    .apps = Uprawnienia aplikacji
+    .apps-count =
+        { $count ->
+            [0] Żadna
+            [one] 1 aplikacja
+            [few] { $count } aplikacje
+           *[other] { $count } aplikacji
+        }
+    .remembered = Zapamiętaj aplikacje
+    .remembered-desc = Zapamiętuje wybory nawet po wylogowaniu.
+    .empty = Brak zapamiętanych aplikacji. Wybierz „Zapamiętaj mój wybór” podczas okna wyboru aplikacji, po czym wyświetli się ona tutaj.
+    .allow = Pozwól
+    .deny = Odmów
+    .remove = Zapamiętajt
+    .session = Ta sesja
+    .session-desc = Ten wybór potrwa aż się wylogujesz. Ta aplikacja będzie po nim pytała o pozwolenie ponownie.
+    .remember = Zapamiętaj

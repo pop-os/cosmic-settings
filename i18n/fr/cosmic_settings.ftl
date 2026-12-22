@@ -1005,3 +1005,32 @@ system-and-app-updates = Mises à jour système et des applications
     .schedule = Planification des mises à jour automatique
     .automatic-toggle = Activer les mises à jour automatiques
     .notifications-toggle = Notifications de mise à jour
+no-wallpaper-selected = Aucun fond d'écran sélectionné
+cursor-theme = Thème de curseur
+power-button-led = Voyant du bouton d’alimentation
+    .active-brightness = Luminosité de l’appareil actif
+    .off-brightness = Luminosité de l’appareil éteint
+    .suspend-brightness = Luminosité en veille
+    .suspend-mode = Mode veille
+    .continuous = Continu
+    .pulse = Pulsation
+legacy-app-input-emulation = Emulation des entrées dans les applications X11
+    .desc = Certaines applications X11, comme Steam Input ou les outils d'automatisation, émulent les entrées du clavier et de la souris. Ces entrées émulées peuvent accéder à n'importe quelle fenêtre, donc COSMIC demande avant de l'autoriser. Les applications sont identifiées par le nom qu'elles déclarent, qui n'est pas vérifié.
+    .allow-all = Autoriser toutes les applications X11 sans demander de confirmation
+    .allow-all-desc = Les applications dont vous avez refusé l'accès restent bloquées.
+    .apps = Autorisations des applications
+    .apps-count =
+        { $count ->
+            [0] Aucune
+            [one] 1 application
+           *[other] { $count } applications
+        }
+    .remembered = Applications mémorisées
+    .remembered-desc = Ces choix sont conservés après votre déconnexion.
+    .empty = Aucune application mémorisée. Sélectionnez "Se souvenir de mon choix" lorsqu'une application le demande, et elle apparaîtra ici.
+    .allow = Autoriser
+    .deny = Refuser
+    .remove = Oublier
+    .session = Cette session
+    .session-desc = Ces choix sont conservés jusqu'à votre déconnexion. L'application demandera de nouveau à la prochaine session.
+    .remember = Se souvenir

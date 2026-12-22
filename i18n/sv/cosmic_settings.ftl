@@ -1029,3 +1029,32 @@ system-and-app-updates = System- & programuppdateringar
     .automatic-toggle = Aktivera automatiska uppdateringar
     .notifications-toggle = Uppdateringsaviseringar
 time-weekdays = Veckodagar
+no-wallpaper-selected = Ingen bakgrundsbild vald
+cursor-theme = Pekartema
+power-button-led = Strömknappens LED
+    .active-brightness = Ljusstyrka vid aktiv
+    .off-brightness = Ljusstyrka vid avstängd
+    .suspend-brightness = Ljusstyrka vid vänteläge
+    .suspend-mode = Typ av vänteläge
+    .continuous = Kontinuerligt
+    .pulse = Pulserande
+legacy-app-input-emulation = Inmatningsemulering i X11-program
+    .desc = Vissa X11-program, som Steam Input eller automationsverktyg, emulerar tangent- och musinmatningar. Emulerad inmatning kan gå till vilket fönster som helst, så COSMIC frågar innan det tillåts. Program identifieras enligt namnet de själva rapporterar, vilket inte verifieras.
+    .allow-all = Tillåt alla X11-program utan att fråga
+    .allow-all-desc = Program som du har nekat blockeras fortfarande.
+    .apps = Programrättigheter
+    .apps-count =
+        { $count ->
+            [0] Inga
+            [one] 1 program
+           *[other] { $count } program
+        }
+    .remembered = Ihågkomna program
+    .remembered-desc = Svaren bevaras efter att du loggar ut.
+    .empty = Inga ihpgkomna progam. Välj ”Kom ihåg mitt val” när ett program frågar, så kommer det att visas här.
+    .allow = Tillåt
+    .deny = Avslå
+    .remove = Glöm
+    .session = Denna session
+    .session-desc = Dessa svar gäller tills du loggar ut. Programmet kommer att fråga igen nästa gång.
+    .remember = Kom ihåg

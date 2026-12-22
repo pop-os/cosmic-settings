@@ -249,7 +249,7 @@ nav-shortcuts = Gerandin
 hearing = Guhdarîkirin
     .mono = Dengê stereo wekî mono bilîze
 preferred-languages = Zimanên bijarte
-    .desc = Rêza zimanan diyar dike ka kîjan ziman ji bo navrûya bikarhêner tê bikaranîn. Guhertin di têketina din de dikevin bandorê.
+    .desc = Rêza zimanan diyar dike ka kîjan ziman ji bo navrûya bikarhêner tê bikaranîn. Guhertin di têketina pêş de dikevin bandorê.
 sound-hd-audio = Dengê HD
 network-and-wireless = Tor
 panel-style = Şêwaz
@@ -921,3 +921,32 @@ system-and-app-updates = Rojanekirinên pergalê û sepanê
     .schedule = Bernameya rojanekirina xweber
     .automatic-toggle = Rojanekirinên xweber çalak bike
     .notifications-toggle = Agahdariyên rojanekirinê
+no-wallpaper-selected = Wêneya dîwêr nehatiye hilbijartin
+cursor-theme = Rûkara nîşankerê
+power-button-led = LED a bişkoka hêzê
+    .active-brightness = Ronahiya çalak
+    .off-brightness = Ronahiya vemirî
+    .suspend-brightness = Ronahiya rawestandî
+    .suspend-mode = Moda rawestandî
+    .continuous = Domdar
+    .pulse = Pêl
+legacy-app-input-emulation = Emulasiyona ketanê di sepanên X11 de
+    .desc = Hinek sepanên X11, wek Steam Input an amûrên otomatîkirinê, ketana kilîtdankê û mişkî emulasiyonê dikin. Ketanê emulasiyonê dikare bigihêje her çarçoveyê, ji ber vê yekê COSMIC berî ku mafê bide dipirse. Sepan bi navê ku radigihînin tên naskirin, lê ev nav nehatiye piştrastkirin.
+    .allow-all = Bê pirsîn mafê bide hemû sepanên X11
+    .allow-all-desc = Sepanên ku te maf nedaye wan bê maf gihîştin.
+    .apps = Mafê sepanan
+    .apps-count =
+        { $count ->
+            [0] Ne yek
+            [one] 1 sepan
+           *[other] { $count } sepan
+        }
+    .remembered = Sepanên di bîrê de
+    .remembered-desc = Ev bersiv piştî ku tu ji danişînê derkevî jî tên parastin.
+    .empty = Tu sepanên di bîrê de tune ne. Dema sepanek bipirse, "Hilbijartina min bi bîr bîne" hilbijêre û wê li vir xuya bibe.
+    .allow = Mafê bide
+    .deny = Mafê nede
+    .remove = Ji bîr bike
+    .session = Ev danişîn
+    .session-desc = Ev bersiv heya ku tu ji danişînê derkevî dimînin. Sepan wê cara din dîsa pirs bike.
+    .remember = Bi bîr bîne
