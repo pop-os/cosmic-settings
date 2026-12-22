@@ -1,6 +1,8 @@
 mod backend;
 
-use self::backend::{GetCurrentPowerProfile, PowerDaemonProxy, SetPowerProfile, get_s76power_daemon_proxy};
+use self::backend::{
+    GetCurrentPowerProfile, PowerDaemonProxy, SetPowerProfile, get_s76power_daemon_proxy,
+};
 use backend::{Battery, ConnectedDevice, PowerProfile};
 
 use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
@@ -29,15 +31,23 @@ struct ThelioLedValue {
     pub save: bool,
 }
 
-fn thelio_led_value(daemon: PowerDaemonProxy<'static>, state: ThelioLedState, value: ThelioLedValue) -> watch::Sender<ThelioLedValue> {
+fn thelio_led_value(
+    daemon: PowerDaemonProxy<'static>,
+    state: ThelioLedState,
+    value: ThelioLedValue,
+) -> watch::Sender<ThelioLedValue> {
     let (sender, mut receiver) = watch::channel(value);
     tokio::spawn(async move {
         while let Ok(()) = receiver.changed().await {
             let value = *receiver.borrow_and_update();
             let res = if value.save {
-                daemon.set_thelio_led(state.name(), value.brightness, value.mode).await
+                daemon
+                    .set_thelio_led(state.name(), value.brightness, value.mode)
+                    .await
             } else {
-                daemon.set_thelio_led_no_save(state.name(), value.brightness, value.mode).await
+                daemon
+                    .set_thelio_led_no_save(state.name(), value.brightness, value.mode)
+                    .await
             };
             if let Err(err) = res {
                 tracing::error!("Failed to set thelio led {}: {err}", state.name());
@@ -771,7 +781,10 @@ fn thelio_leds() -> Section<crate::pages::Message> {
             let descriptions = &section.descriptions;
             let mut section = settings::section().title(&section.title);
             for &state in ThelioLedState::all() {
-                let Some(ThelioLedValue { brightness, mode,.. }) = page.thelio_leds.get(&state).map(|(v, _)| *v) else {
+                let Some(ThelioLedValue {
+                    brightness, mode, ..
+                }) = page.thelio_leds.get(&state).map(|(v, _)| *v)
+                else {
                     continue;
                 };
                 //TODO: get max brightness from dbus
