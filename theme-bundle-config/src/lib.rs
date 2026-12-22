@@ -198,6 +198,17 @@ pub struct Bundle {
     pub package: Option<Package>,
 }
 
+impl Bundle {
+    /// The package ID for this bundle or the default ID for the slug.
+    #[must_use]
+    pub fn package_id(&self) -> String {
+        self.package
+            .as_ref()
+            .map(|package| package.package_id.clone())
+            .unwrap_or_else(|| format!("{DEFAULT_PACKAGE_PREFIX}{}", self.slug))
+    }
+}
+
 /// An error from managing bundles.
 #[derive(Debug)]
 pub enum Error {
@@ -377,6 +388,29 @@ impl Store {
             .collect();
         bundles.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(bundles)
+    }
+
+    /// Find a bundle by its package ID.
+    pub fn bundle_by_id(&self, id: &str) -> Result<Option<Bundle>, Error> {
+        if id.is_empty() {
+            return Ok(None);
+        }
+        if let Some(bundle) = self
+            .bundles()?
+            .into_iter()
+            .find(|bundle| bundle.package_id() == id)
+        {
+            return Ok(Some(bundle));
+        }
+        Ok(self
+            .system_bundles()?
+            .into_iter()
+            .find(|bundle| bundle.package_id() == id))
+    }
+
+    /// The package ID of the active bundle for a mode.
+    pub fn active_id(&self, mode: Mode) -> Result<Option<String>, Error> {
+        Ok(self.find_active(mode)?.map(|bundle| bundle.package_id()))
     }
 
     fn bundles_for(&self, mode: Mode) -> Result<Vec<Bundle>, Error> {
