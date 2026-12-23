@@ -12,6 +12,8 @@ use cosmic::widget::{self, settings, space, text};
 use cosmic::{Apply, Task, surface};
 use cosmic_config::{Config, CosmicConfigEntry};
 use cosmic_idle_config::CosmicIdleConfig;
+use cosmic_settings_daemon_config::{CosmicSettingsDaemonConfig, UpsAction};
+use cosmic_settings_daemon_subscription::Ups;
 use cosmic_settings_page::{self as page, Section, section};
 use futures::{SinkExt, StreamExt};
 use itertools::Itertools;
@@ -78,6 +80,9 @@ static SUSPEND_TIMES: &[Duration] = &[
     Duration::from_secs(2 * 60 * 60),
 ];
 
+static UPS_ACTION_PERCENTAGES: &[u8] = &[10, 20, 30, 40, 50];
+static UPS_ACTIONS: &[UpsAction] = &[UpsAction::PowerOff, UpsAction::Hibernate];
+
 fn format_time(duration: Duration) -> String {
     let m = duration.as_secs() / 60;
     if m.is_multiple_of(60) {
@@ -111,12 +116,17 @@ impl ThelioLedState {
 pub struct Page {
     entity: page::Entity,
     battery: Battery,
+    ups: Option<Battery>,
     connected_devices: Vec<ConnectedDevice>,
     on_enter_handle: Option<cosmic::iced::task::Handle>,
     screen_off_labels: Vec<String>,
     suspend_labels: Vec<String>,
     idle_config: Config,
     idle_conf: CosmicIdleConfig,
+    daemon_config: CosmicSettingsDaemonConfig,
+    daemon_helper: Config,
+    ups_action_labels: Vec<String>,
+    ups_level_labels: Vec<String>,
     backend: Option<backend::PowerBackendEnum>,
     current_power_profile: Option<PowerProfile>,
     thelio_leds: HashMap<ThelioLedState, (ThelioLedValue, watch::Sender<ThelioLedValue>)>,
@@ -127,10 +137,14 @@ impl Default for Page {
     fn default() -> Self {
         let idle_config = Config::new("com.system76.CosmicIdle", 1).unwrap();
         let idle_conf = CosmicIdleConfig::get_entry(&idle_config).unwrap_or_else(|(_, conf)| conf);
+        let daemon_helper = CosmicSettingsDaemonConfig::config().unwrap();
+        let daemon_config = CosmicSettingsDaemonConfig::get_entry(&daemon_helper)
+            .unwrap_or_else(|(_, config)| config);
 
         Self {
             entity: Default::default(),
             battery: Default::default(),
+            ups: None,
             connected_devices: Vec::new(),
             on_enter_handle: None,
             screen_off_labels: SCREEN_OFF_TIMES
@@ -147,6 +161,20 @@ impl Default for Page {
                 .collect(),
             idle_config,
             idle_conf,
+            daemon_config,
+            daemon_helper,
+            ups_action_labels: UPS_ACTIONS
+                .iter()
+                .map(|action| match action {
+                    UpsAction::PowerOff => fl!("ups", "shut-down"),
+                    UpsAction::Hibernate => fl!("ups", "hibernate"),
+                })
+                .collect(),
+            ups_level_labels: UPS_ACTION_PERCENTAGES
+                .iter()
+                .map(|percentage| format!("{percentage}%"))
+                .chain(iter::once(fl!("never")))
+                .collect(),
             backend: None,
             current_power_profile: None,
             thelio_leds: HashMap::new(),
@@ -175,6 +203,7 @@ impl page::Page<crate::pages::Message> for Page {
     ) -> Option<page::Content> {
         Some(vec![
             sections.insert(battery_info()),
+            sections.insert(ups()),
             sections.insert(connected_devices()),
             sections.insert(profiles()),
             sections.insert(power_saving()),
@@ -187,32 +216,37 @@ impl page::Page<crate::pages::Message> for Page {
         _core: &cosmic::Core,
     ) -> cosmic::iced::Subscription<crate::pages::Message> {
         // Shared logic between the system battery and connected device batteries.
-        async fn receive_battery_changes(
-            proxy: DeviceProxy<'static>,
-            device_path: String,
+        async fn receive_battery_changes<F: Future<Output = Message>>(
+            proxies: Vec<DeviceProxy<'static>>,
             mut sender: futures::channel::mpsc::Sender<crate::pages::Message>,
-            message_fn: fn(String, Battery) -> Message,
+            message: impl Fn() -> F,
         ) {
-            let mut battery_level = proxy.receive_battery_level_changed().await;
-            let mut battery_state = proxy.receive_state_changed().await;
-
-            loop {
-                let _ = futures::future::select(battery_level.next(), battery_state.next()).await;
-
-                _ = sender
-                    .send(
-                        message_fn(device_path.clone(), Battery::from_device(&proxy).await).into(),
+            let mut changes = futures::stream::select_all(
+                futures::future::join_all(proxies.iter().map(|proxy| async move {
+                    futures::stream_select!(
+                        proxy.receive_battery_level_changed().await.map(|_| ()),
+                        proxy.receive_state_changed().await.map(|_| ()),
+                        proxy.receive_percentage_changed().await.map(|_| ()),
+                        proxy.receive_time_to_empty_changed().await.map(|_| ()),
                     )
-                    .await;
+                }))
+                .await,
+            );
+
+            while changes.next().await.is_some() {
+                _ = sender.send(message().await.into()).await;
             }
         }
 
         // A subscription for the system battery.
         let system_battery = iced::Subscription::run(|| {
             stream::channel(1, |sender| async move {
-                if let Ok(proxy) = backend::get_device_proxy().await {
-                    receive_battery_changes(proxy, String::new(), sender, |_, b| {
-                        Message::UpdateBattery(b)
+                if let Ok(display) = backend::get_device_proxy().await {
+                    let proxies = iter::once(display.clone())
+                        .chain(backend::get_battery_proxy().await)
+                        .collect();
+                    receive_battery_changes(proxies, sender, || async {
+                        Message::UpdateBattery(Battery::from_display_device(&display).await)
                     })
                     .await;
                 }
@@ -252,12 +286,12 @@ impl page::Page<crate::pages::Message> for Page {
                                 move |sender: futures::channel::mpsc::Sender<
                                     crate::pages::Message,
                                 >| async move {
-                                    receive_battery_changes(
-                                        proxy,
-                                        path,
-                                        sender,
-                                        Message::UpdateDeviceBattery,
-                                    )
+                                    receive_battery_changes(vec![proxy.clone()], sender, || async {
+                                        Message::UpdateDeviceBattery(
+                                            path.clone(),
+                                            Battery::from_device(&proxy).await,
+                                        )
+                                    })
                                     .await
                                 },
                             )
@@ -265,7 +299,10 @@ impl page::Page<crate::pages::Message> for Page {
                     )
                 });
 
-        iced::Subscription::batch(std::iter::once(system_battery).chain(device_batteries))
+        let ups = cosmic_settings_daemon_subscription::ups()
+            .map(|ups| crate::pages::Message::Power(Message::UpdateUps(ups)));
+
+        iced::Subscription::batch([system_battery, ups].into_iter().chain(device_batteries))
     }
 
     fn on_enter(&mut self) -> cosmic::Task<crate::pages::Message> {
@@ -394,6 +431,7 @@ pub enum Message {
     PowerProfileChange(PowerProfile),
     /// Update the system battery
     UpdateBattery(Battery),
+    UpdateUps(Option<Ups>),
     /// Update the battery of a connected device
     UpdateDeviceBattery(String, Battery),
     UpdateConnectedDevices(Vec<ConnectedDevice>),
@@ -402,6 +440,8 @@ pub enum Message {
     ScreenOffTimeChange(Option<Duration>),
     SuspendOnAcTimeChange(Option<Duration>),
     SuspendOnBatteryTimeChange(Option<Duration>),
+    UpsActionPercentageChange(Option<u8>),
+    UpsActionChange(UpsAction),
     BackendAvailabilityCheck(Option<backend::PowerBackendEnum>),
     CurrentPowerProfileUpdate(PowerProfile),
     Surface(surface::Action<crate::app::Message>),
@@ -440,6 +480,7 @@ impl Page {
                 }
             }
             Message::UpdateBattery(battery) => self.battery = battery,
+            Message::UpdateUps(ups) => self.ups = ups.as_ref().map(Battery::from_ups),
             Message::UpdateDeviceBattery(path, battery) => {
                 for device in &mut self.connected_devices {
                     if device.device_path == path {
@@ -473,6 +514,22 @@ impl Page {
                     .set_suspend_on_battery_time(&self.idle_config, time)
                 {
                     tracing::error!("failed to set suspend on battery time: {}", err)
+                }
+            }
+            Message::UpsActionPercentageChange(percentage) => {
+                if let Err(err) = self
+                    .daemon_config
+                    .set_ups_action_percentage(&self.daemon_helper, percentage)
+                {
+                    tracing::error!("failed to set the UPS action percentage: {}", err)
+                }
+            }
+            Message::UpsActionChange(action) => {
+                if let Err(err) = self
+                    .daemon_config
+                    .set_ups_action(&self.daemon_helper, action)
+                {
+                    tracing::error!("failed to set the UPS action: {}", err)
                 }
             }
             Message::DeviceDisconnect(device_path) => self
@@ -544,22 +601,85 @@ fn battery_info() -> Section<crate::pages::Message> {
         .descriptions(descriptions)
         .show_while::<Page>(|page| page.battery.is_present)
         .view::<Page>(move |_binder, page, section| {
-            let battery_icon = widget::icon::from_name(page.battery.icon_name.clone());
-            let remaining_time = page.battery.remaining_time();
-            let battery_label = text::body(if remaining_time.is_empty() {
-                format!("{:.0}%", page.battery.percent)
-            } else {
-                format!("{:.0}% ({})", page.battery.percent, remaining_time)
-            });
-
             widget::column::with_capacity(2)
                 .push(text::heading(&section.title))
-                .push(
-                    row!(battery_icon, battery_label)
-                        .align_y(Alignment::Center)
-                        .spacing(cosmic::theme::active().cosmic().space_xxxs()),
-                )
+                .push(battery_status(&page.battery))
                 .into()
+        })
+}
+
+fn battery_status<'a, Msg: 'static>(battery: &Battery) -> cosmic::Element<'a, Msg> {
+    let battery_icon = widget::icon::from_name(battery.icon_name.clone());
+    let remaining_time = battery.remaining_time();
+    let battery_label = text::body(if remaining_time.is_empty() {
+        format!("{:.0}%", battery.percent)
+    } else {
+        format!("{:.0}% ({})", battery.percent, remaining_time)
+    });
+
+    row!(battery_icon, battery_label)
+        .align_y(Alignment::Center)
+        .spacing(cosmic::theme::active().cosmic().space_xxxs())
+        .into()
+}
+
+fn ups() -> Section<crate::pages::Message> {
+    let mut descriptions = Slab::new();
+
+    let critical_action_desc = descriptions.insert(fl!("ups", "critical-action"));
+    let critical_level_desc = descriptions.insert(fl!("ups", "critical-level"));
+
+    Section::default()
+        .title(fl!("ups"))
+        .descriptions(descriptions)
+        .show_while::<Page>(|page| page.ups.is_some())
+        .view::<Page>(move |_binder, page, section| {
+            let descriptions = &section.descriptions;
+            let selected_action = UPS_ACTIONS
+                .iter()
+                .position(|&action| action == page.daemon_config.ups_action);
+            let selected_level = match page.daemon_config.ups_action_percentage {
+                Some(percentage) => UPS_ACTION_PERCENTAGES
+                    .iter()
+                    .position(|&option| option == percentage),
+                None => Some(UPS_ACTION_PERCENTAGES.len()),
+            };
+
+            let mut header = widget::column::with_capacity(2).push(text::heading(&section.title));
+            if let Some(ups) = page.ups.as_ref() {
+                header = header.push(battery_status(ups));
+            }
+
+            settings::section()
+                .header(header)
+                .add(settings::item(
+                    &descriptions[critical_action_desc],
+                    widget::dropdown::popup_dropdown(
+                        &page.ups_action_labels,
+                        selected_action,
+                        |i| Message::UpsActionChange(UPS_ACTIONS[i]),
+                        cosmic::iced::window::Id::RESERVED,
+                        Message::Surface,
+                        |a| crate::app::Message::PageMessage(crate::pages::Message::Power(a)),
+                    ),
+                ))
+                .add(settings::item(
+                    &descriptions[critical_level_desc],
+                    widget::dropdown::popup_dropdown(
+                        &page.ups_level_labels,
+                        selected_level,
+                        |i| {
+                            Message::UpsActionPercentageChange(
+                                UPS_ACTION_PERCENTAGES.get(i).copied(),
+                            )
+                        },
+                        cosmic::iced::window::Id::RESERVED,
+                        Message::Surface,
+                        |a| crate::app::Message::PageMessage(crate::pages::Message::Power(a)),
+                    ),
+                ))
+                .apply(cosmic::Element::from)
+                .map(crate::pages::Message::Power)
         })
 }
 

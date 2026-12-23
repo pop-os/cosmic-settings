@@ -6,9 +6,10 @@ rust-version.workspace = true
 publish = true
 
 [dependencies]
+cosmic-settings-varlink-client = { git = "https://github.com/pop-os/cosmic-settings-daemon" }
 futures = "0.3.34"
 iced_futures = { git = "https://github.com/pop-os/libcosmic" }
 log = "0.4.35"
-tokio = "1.54.1"
+tokio = { version = "1.54.1", features = ["time"] }
 tokio-stream = "0.1.19"
 zbus = "6.5"
