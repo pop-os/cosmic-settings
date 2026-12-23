@@ -422,7 +422,7 @@ fn load_defaults(
     assocs: &mime_apps::Associations,
     for_mimes: &[&str],
 ) -> AppMeta {
-    let mut unsorted = Vec::new();
+    let mut unsorted: Vec<(Arc<str>, Arc<mime_apps::App>)> = Vec::new();
     let mut default_app_id = None;
 
     for for_mime in for_mimes {
@@ -445,7 +445,13 @@ fn load_defaults(
                 continue;
             }
 
-            if unsorted.iter().any(|(id, _)| id == appid) {
+            if let Some((existing_id, _)) = unsorted.iter().find(|(existing_id, existing_app)| {
+                existing_id == appid
+                    || (existing_app.name == app.name && existing_app.icon == app.icon)
+            }) {
+                if default_app_id.as_deref() == Some(appid.as_ref()) {
+                    default_app_id = Some(existing_id.to_string());
+                }
                 continue;
             }
 
