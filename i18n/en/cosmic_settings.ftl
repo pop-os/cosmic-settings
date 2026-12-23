@@ -930,6 +930,8 @@ system-shortcut = System
     .web-browser = Open a web browser
     .window-switcher = Switch between open windows
     .window-switcher-previous = Switch between open windows reversed
+    .app-window-switcher = Switch between windows of the current app
+    .app-window-switcher-previous = Switch between windows of the current app reversed
     .workspace-overview = Open the workspace overview
 
 window-tiling = Window tiling
