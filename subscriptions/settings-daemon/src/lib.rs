@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::hash::Hash;
+use std::pin::pin;
+use std::time::Duration;
 
-use futures::{FutureExt, StreamExt};
-use iced_futures::Subscription;
+use cosmic_settings_varlink_client::power::CosmicPowerProxy;
+pub use cosmic_settings_varlink_client::power::Ups;
+use futures::{FutureExt, SinkExt, StreamExt};
+use iced_futures::{Subscription, stream};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio_stream::wrappers::UnboundedReceiverStream;
 
@@ -111,6 +115,25 @@ pub fn subscription(connection: zbus::Connection) -> iced_futures::Subscription<
             .flatten_stream()
         },
     )
+}
+
+pub fn ups() -> iced_futures::Subscription<Option<Ups>> {
+    Subscription::run(|| {
+        stream::channel(1, async |mut output| {
+            loop {
+                if let Ok(mut conn) = cosmic_settings_varlink_client::connect().await
+                    && let Ok(replies) = conn.recv_ups_state().await
+                {
+                    let mut replies = pin!(replies);
+                    while let Some(Ok(reply)) = replies.next().await {
+                        _ = output.send(reply.ups).await;
+                    }
+                    _ = output.send(None).await;
+                }
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
+        })
+    })
 }
 
 #[derive(Clone, Debug)]
