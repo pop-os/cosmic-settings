@@ -441,10 +441,6 @@ fn load_defaults(
         }
 
         for (appid, app) in mime_apps::apps_for_mime(&mime, assocs) {
-            if !super::desktop_file_is_visible(&app.path) {
-                continue;
-            }
-
             if app.icon.is_none() {
                 continue;
             }
@@ -508,12 +504,10 @@ fn selected_terminal_index(
     }
 }
 
-fn visible_terminal_apps(apps: &[Arc<mime_apps::App>]) -> Vec<&Arc<mime_apps::App>> {
+fn terminal_apps(apps: &[Arc<mime_apps::App>]) -> Vec<&Arc<mime_apps::App>> {
     let mut terminals: Vec<_> = apps
         .iter()
-        .filter(|app| {
-            app.is_terminal && app.icon.is_some() && super::desktop_file_is_visible(&app.path)
-        })
+        .filter(|app| app.is_terminal && app.icon.is_some())
         .collect();
     terminals.sort_unstable_by_key(|app| app.name.clone());
     terminals
@@ -524,7 +518,7 @@ async fn load_terminal_apps(list: &mime_apps::List, assocs: &mime_apps::Associat
     let mut apps = Vec::new();
     let mut icons = Vec::new();
 
-    let terminals = visible_terminal_apps(&assocs.apps);
+    let terminals = terminal_apps(&assocs.apps);
 
     let mut configured_defaults = Vec::new();
     for for_mime in [

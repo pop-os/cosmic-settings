@@ -500,7 +500,7 @@ fn sort_entries_by_name(entries: &mut [DesktopEntry], locales: &[String]) {
 
 fn is_eligible_app(entry: &DesktopEntry) -> bool {
     entry.exec().is_some()
-        && super::desktop_entry_is_visible(entry)
+        && !entry.hidden()
         && entry.desktop_entry("X-CosmicApplet").is_none()
         && entry
             .only_show_in()
