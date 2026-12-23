@@ -510,12 +510,8 @@ fn is_eligible_app(entry: &DesktopEntry) -> bool {
             .is_none_or(|not_show_in| !not_show_in.contains(&"COSMIC"))
 }
 
-fn collect_eligible_apps(
-    entries: impl IntoIterator<Item = DesktopEntry>,
-    locales: &[String],
-) -> Vec<DesktopEntry> {
+fn collect_eligible_apps(entries: impl IntoIterator<Item = DesktopEntry>) -> Vec<DesktopEntry> {
     let mut dedupe = HashSet::new();
-    let mut dedupe_by_presentation = HashSet::new();
     let mut result = Vec::new();
 
     for entry in entries {
@@ -527,22 +523,9 @@ fn collect_eligible_apps(
             continue;
         }
 
-        if !is_eligible_app(&entry) {
-            continue;
+        if is_eligible_app(&entry) {
+            result.push(entry);
         }
-
-        let name = entry
-            .name(locales)
-            .map(|name| name.to_lowercase())
-            .unwrap_or_else(|| entry.appid.to_lowercase());
-        let icon = entry.icon().unwrap_or("application-default").to_owned();
-
-        // Several desktop IDs can describe the same app row in the chooser.
-        if !dedupe_by_presentation.insert((name, icon)) {
-            continue;
-        }
-
-        result.push(entry);
     }
 
     result
@@ -552,7 +535,7 @@ fn get_all_apps(locales: Vec<String>) -> Vec<DesktopEntry> {
     let entries = freedesktop_desktop_entry::Iter::new(freedesktop_desktop_entry::default_paths())
         .entries(Some(&locales));
 
-    let mut result = collect_eligible_apps(entries, &locales);
+    let mut result = collect_eligible_apps(entries);
     sort_entries_by_name(&mut result, &locales);
     result
 }
