@@ -600,6 +600,8 @@ fn all_system_actions() -> &'static [Action] {
         Action::System(SystemAction::WebBrowser),
         Action::System(SystemAction::WindowSwitcher),
         Action::System(SystemAction::WindowSwitcherPrevious),
+        Action::System(SystemAction::AppWindowSwitcher),
+        Action::System(SystemAction::AppWindowSwitcherPrevious),
         Action::System(SystemAction::WorkspaceOverview),
         Action::System(SystemAction::InputSourceSwitch),
         Action::Terminate,
@@ -711,6 +713,10 @@ fn localize_action(action: &Action) -> String {
 
         Action::System(system) => match system {
             SystemAction::AppLibrary => fl!("system-shortcut", "app-library"),
+            SystemAction::AppWindowSwitcher => fl!("system-shortcut", "app-window-switcher"),
+            SystemAction::AppWindowSwitcherPrevious => {
+                fl!("system-shortcut", "app-window-switcher-previous")
+            }
             SystemAction::BrightnessDown => fl!("system-shortcut", "brightness-down"),
             SystemAction::BrightnessUp => fl!("system-shortcut", "brightness-up"),
             SystemAction::InputSourceSwitch => fl!("input-source-switch"),
