@@ -6,11 +6,11 @@ use cosmic::iced::{Alignment, Length};
 use cosmic::widget::{self, dropdown, icon, settings};
 use cosmic::{Apply, Element, Task, surface};
 use cosmic_config::{ConfigGet, ConfigSet};
-use cosmic_settings_config::shortcuts::SystemActions;
 use cosmic_settings_config::shortcuts::action::System;
 use cosmic_settings_page::{self as page, Section, section};
 use freedesktop_desktop_entry::{DesktopEntry, default_paths, get_languages_from_env};
 use mime::Mime;
+use ron::value::RawValue;
 use slotmap::SlotMap;
 use std::borrow::Cow;
 use std::collections::BTreeSet;
@@ -376,10 +376,50 @@ fn apps() -> Section<crate::pages::Message> {
     })
 }
 
+struct SystemActionCommands(Vec<(Box<RawValue>, String)>);
+
+impl<'de> serde::Deserialize<'de> for SystemActionCommands {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = SystemActionCommands;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("a map of system actions to commands")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> Result<Self::Value, M::Error> {
+                let mut commands = Vec::new();
+                while let Some(entry) = map.next_entry()? {
+                    commands.push(entry);
+                }
+                Ok(SystemActionCommands(commands))
+            }
+        }
+
+        deserializer.deserialize_map(Visitor)
+    }
+}
+
+impl serde::Serialize for SystemActionCommands {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(self.0.iter().map(|(action, command)| (action, command)))
+    }
+}
+
 fn assign_default_terminal(config: &cosmic_config::Config, appid: &str) {
-    let mut actions = config
-        .get_local::<SystemActions>("system_actions")
-        .unwrap_or_default();
+    let mut actions = match config.get_local::<SystemActionCommands>("system_actions") {
+        Ok(actions) => actions,
+        Err(why) if why.is_err() => {
+            tracing::error!(?why, "Unable to read system_actions shortcuts config");
+            return;
+        }
+        Err(_) => SystemActionCommands(Vec::new()),
+    };
 
     let default_paths = default_paths();
     let mut resolved_path = None;
@@ -402,7 +442,17 @@ fn assign_default_terminal(config: &cosmic_config::Config, appid: &str) {
         if let Ok(desktop_entry) = desktop_entry
             && let Some(exec) = desktop_entry.exec()
         {
-            actions.insert(System::Terminal, String::from(exec));
+            let terminal = actions.0.iter_mut().find(|(action, _)| {
+                action
+                    .into_rust::<System>()
+                    .is_ok_and(|action| action == System::Terminal)
+            });
+
+            if let Some((_, command)) = terminal {
+                *command = String::from(exec);
+            } else if let Ok(action) = RawValue::from_rust(&System::Terminal) {
+                actions.0.push((action, String::from(exec)));
+            }
 
             if let Err(why) = config.set("system_actions", actions) {
                 tracing::error!(?why, "Unable to set system_actions shortcuts config");
