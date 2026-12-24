@@ -203,7 +203,13 @@ impl SpecialKey {
         match self {
             Self::Compose => &["compose:"],
             Self::AlternateCharacters => &["lv3:"],
-            Self::CapsLock => &["caps:", "ctrl:"],
+            Self::CapsLock => &[
+                "caps:",
+                "ctrl:nocaps",
+                "ctrl:swapcaps",
+                "ctrl:hyper_capscontrol",
+                "ctrl:ac_ctrl",
+            ],
         }
     }
 }
