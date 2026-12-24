@@ -2,26 +2,26 @@
 // SPDX-License-Identifier: MPL-2.0
 
 pub mod device {
-    use futures::{FutureExt, Stream, StreamExt};
+    use futures::{Stream, StreamExt};
     use iced_futures::Subscription;
     use std::fmt::Debug;
     use std::hash::Hash;
-    use upower_zbus::{BatteryType, DeviceProxy, UPowerProxy};
+    use upower_zbus::{BatteryState, BatteryType, DeviceProxy, UPowerProxy};
 
     pub fn device_subscription<I: 'static + Hash + Copy + Send + Sync + Debug>(
         id: I,
     ) -> iced_futures::Subscription<DeviceDbusEvent> {
         Subscription::run_with(id, |_| {
-            async move {
+            futures::stream::unfold((), |()| async {
                 match events().await {
-                    Ok(stream) => stream,
+                    Ok(stream) => Some((stream, ())),
                     Err(err) => {
                         log::error!("Error getting events from upower device: {}", err);
                         futures::future::pending().await
                     }
                 }
-            }
-            .flatten_stream()
+            })
+            .flatten()
         })
     }
 
@@ -33,9 +33,9 @@ pub mod device {
     }
 
     async fn events() -> zbus::Result<Box<dyn Stream<Item = DeviceDbusEvent> + Unpin + Send>> {
-        let (upower, device) = display_device().await?;
+        let (upower, display) = display_device().await?;
         let devices = upower.enumerate_devices().await?;
-        let mut has_battery = false;
+        let mut battery = None;
         for device in devices {
             let Ok(d) = DeviceProxy::builder(upower.inner().connection())
                 .path(device)
@@ -47,39 +47,67 @@ pub mod device {
             if d.type_().await == Ok(BatteryType::Battery)
                 && d.power_supply().await.unwrap_or_default()
             {
-                has_battery = true;
+                battery = Some(d);
                 break;
             }
         }
 
-        if !has_battery {
-            return Ok(Box::new(futures::stream::iter(Some(
-                DeviceDbusEvent::NoBattery,
-            ))));
+        let events = match battery {
+            None => futures::stream::iter(Some(DeviceDbusEvent::NoBattery)).boxed(),
+            Some(battery) if display.type_().await == Ok(BatteryType::Ups) => {
+                futures::stream_select!(
+                    battery.receive_state_changed().await.map(|_| ()),
+                    battery.receive_percentage_changed().await.map(|_| ()),
+                    battery.receive_time_to_empty_changed().await.map(|_| ()),
+                )
+                .map(move |()| DeviceDbusEvent::Update {
+                    on_battery: matches!(
+                        battery.cached_state(),
+                        Ok(Some(BatteryState::Discharging))
+                    ),
+                    percent: battery
+                        .cached_percentage()
+                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    time_to_empty: battery
+                        .cached_time_to_empty()
+                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                })
+                .boxed()
+            }
+            Some(_) => {
+                let device = display.clone();
+                futures::stream_select!(
+                    upower.receive_on_battery_changed().await.map(|_| ()),
+                    device.receive_percentage_changed().await.map(|_| ()),
+                    device.receive_time_to_empty_changed().await.map(|_| ()),
+                )
+                .map(move |()| DeviceDbusEvent::Update {
+                    on_battery: upower
+                        .cached_on_battery()
+                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    percent: device
+                        .cached_percentage()
+                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                    time_to_empty: device
+                        .cached_time_to_empty()
+                        .unwrap_or_default()
+                        .unwrap_or_default(),
+                })
+                .boxed()
+            }
         };
 
-        let stream = futures::stream_select!(
-            upower.receive_on_battery_changed().await.map(|_| ()),
-            device.receive_percentage_changed().await.map(|_| ()),
-            device.receive_time_to_empty_changed().await.map(|_| ()),
-        );
+        let type_changed = display.receive_type__changed().await.skip(1).into_future();
 
-        Ok(Box::new(stream.map(move |_| {
-            DeviceDbusEvent::Update {
-                on_battery: upower
-                    .cached_on_battery()
-                    .unwrap_or_default()
-                    .unwrap_or_default(),
-                percent: device
-                    .cached_percentage()
-                    .unwrap_or_default()
-                    .unwrap_or_default(),
-                time_to_empty: device
-                    .cached_time_to_empty()
-                    .unwrap_or_default()
-                    .unwrap_or_default(),
-            }
-        })))
+        Ok(Box::new(
+            events
+                .chain(futures::stream::pending())
+                .take_until(type_changed),
+        ))
     }
 
     #[derive(Debug, Clone)]
