@@ -104,13 +104,18 @@ impl Model {
         }
 
         self.update_status();
+        self.search_with_selected_adapter(connection)
+    }
 
-        if let Some((path, existing)) = self.get_selected_adapter_mut()
-            && existing.enabled == Active::Enabled
-            && existing.scanning == Active::Disabled
-        {
-            existing.scanning = Active::Enabling;
-            return Some(start_discovery(connection, path));
+    fn search_with_selected_adapter(
+        &mut self,
+        connection: zbus::Connection,
+    ) -> Option<impl Future<Output = Event> + Send + 'static> {
+        let (path, adapter) = self.get_selected_adapter_mut()?;
+
+        if adapter.enabled == Active::Enabled && adapter.scanning == Active::Disabled {
+            adapter.scanning = Active::Enabling;
+            return Some(search(connection, path));
         }
 
         None
@@ -228,7 +233,7 @@ impl page::Page<crate::pages::Message> for Page {
             // Execute within task to ensure it completes before the app exits.
             task = Task::future(async move {
                 for (path, _) in adapters {
-                    stop_discovery(connection.clone(), path.clone()).await;
+                    stop_search(connection.clone(), path).await;
                 }
                 _ = agent::unregister(connection).await;
             })
@@ -512,6 +517,12 @@ impl Page {
                     if let Some(adapter) = select_adapter {
                         return cosmic::task::message(Message::SelectAdapter(Some(adapter)));
                     }
+
+                    if let Some(connection) = self.connection.clone()
+                        && let Some(search) = self.model.search_with_selected_adapter(connection)
+                    {
+                        return cosmic::task::future(search);
+                    }
                 }
 
                 Event::UpdatedAdapter(path, update) => {
@@ -760,8 +771,6 @@ impl Page {
                 self.service_is_enabled = self.service_manager.is_enabled();
                 self.connection = Some(connection.clone());
 
-                let get_adapters_fut = get_adapters(connection.clone());
-
                 if self.subscription.is_none() {
                     let connection = connection.clone();
 
@@ -795,9 +804,9 @@ impl Page {
                         });
 
                     self.subscription = Some(cancellation);
-                    return cosmic::task::batch(vec![cosmic::task::future(get_adapters_fut), task]);
+                    return task.map(Into::into);
                 } else {
-                    return cosmic::task::future(get_adapters_fut);
+                    return cosmic::task::future(get_adapters(connection));
                 }
             }
 
@@ -819,20 +828,8 @@ impl Page {
                     return Task::none();
                 };
 
-                let connection = connection.clone();
-                if let Some((path, adapter)) = self.model.get_selected_adapter_mut() {
-                    let mut fut: Vec<Task<Message>> = vec![cosmic::task::future(get_devices(
-                        connection.clone(),
-                        path.clone(),
-                    ))];
-                    if adapter.enabled == Active::Enabled && adapter.scanning == Active::Disabled {
-                        fut.push(cosmic::task::future(start_discovery(
-                            connection,
-                            path.clone(),
-                        )));
-                    }
-
-                    return cosmic::task::batch(fut);
+                if let Some(search) = self.model.search_with_selected_adapter(connection.clone()) {
+                    return cosmic::task::future(search);
                 }
             }
 
@@ -964,6 +961,22 @@ impl Page {
 
         cosmic::Task::none()
     }
+}
+
+async fn search(connection: zbus::Connection, path: OwnedObjectPath) -> Event {
+    let discovery = start_discovery(connection.clone(), path.clone()).await;
+    let visibility = set_visible(connection, path, true).await;
+
+    if matches!(discovery, Event::Ok) {
+        visibility
+    } else {
+        discovery
+    }
+}
+
+async fn stop_search(connection: zbus::Connection, path: OwnedObjectPath) {
+    stop_discovery(connection.clone(), path.clone()).await;
+    set_visible(connection, path, false).await;
 }
 
 fn status() -> Section<crate::pages::Message> {

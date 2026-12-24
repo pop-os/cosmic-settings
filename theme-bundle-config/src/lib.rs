@@ -21,6 +21,9 @@ pub const MODE_ID: &str = "com.system76.CosmicTheme.Mode";
 /// Prefix for all theme bundle config IDs.
 pub const NAME: &str = "com.system76.CosmicThemeBundle";
 
+/// Prefix for exported theme bundle package IDs.
+pub(crate) const DEFAULT_PACKAGE_PREFIX: &str = "com.system76.CosmicThemeBundle.";
+
 /// Version of the live background config.
 pub const BACKGROUND_VERSION: u64 = cosmic_bg_config::VERSION;
 
@@ -130,6 +133,22 @@ pub fn bundle_id(slug: &str, part: Part) -> String {
     format!("{NAME}.{slug}.{}", part.suffix())
 }
 
+const MAX_PACKAGE_ID: usize = 80;
+
+/// Whether `id` is a valid theme bundle package ID.
+#[must_use]
+pub(crate) fn is_package_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_PACKAGE_ID
+        && id.contains('.')
+        && id.split('.').all(|segment| {
+            !segment.is_empty()
+                && segment
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+        })
+}
+
 /// The directory that holds the cosmic config entries.
 pub fn config_dir() -> Option<PathBuf> {
     cosmic_config::get_config_dir().map(|dir| dir.join("cosmic"))
@@ -177,6 +196,17 @@ pub struct Bundle {
     pub name: String,
     pub mode: Mode,
     pub package: Option<Package>,
+}
+
+impl Bundle {
+    /// The package ID for this bundle or the default ID for the slug.
+    #[must_use]
+    pub fn package_id(&self) -> String {
+        self.package
+            .as_ref()
+            .map(|package| package.package_id.clone())
+            .unwrap_or_else(|| format!("{DEFAULT_PACKAGE_PREFIX}{}", self.slug))
+    }
 }
 
 /// An error from managing bundles.
@@ -358,6 +388,29 @@ impl Store {
             .collect();
         bundles.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(bundles)
+    }
+
+    /// Find a bundle by its package ID.
+    pub fn bundle_by_id(&self, id: &str) -> Result<Option<Bundle>, Error> {
+        if id.is_empty() {
+            return Ok(None);
+        }
+        if let Some(bundle) = self
+            .bundles()?
+            .into_iter()
+            .find(|bundle| bundle.package_id() == id)
+        {
+            return Ok(Some(bundle));
+        }
+        Ok(self
+            .system_bundles()?
+            .into_iter()
+            .find(|bundle| bundle.package_id() == id))
+    }
+
+    /// The package ID of the active bundle for a mode.
+    pub fn active_id(&self, mode: Mode) -> Result<Option<String>, Error> {
+        Ok(self.find_active(mode)?.map(|bundle| bundle.package_id()))
     }
 
     fn bundles_for(&self, mode: Mode) -> Result<Vec<Bundle>, Error> {
@@ -1045,7 +1098,7 @@ impl Store {
             return Err(Error::SystemBundle(slug));
         }
         let package = Package {
-            package_id: format!("{NAME}.{slug}"),
+            package_id: format!("{DEFAULT_PACKAGE_PREFIX}{slug}"),
             version: DEFAULT_PACKAGE_VERSION.to_owned(),
         };
         if self.package_id_in_use(&package.package_id)? {
@@ -1466,14 +1519,16 @@ impl Store {
     }
 
     /// A package identity for a copied-in bundle that does not collide.
-    fn unique_package_id(&self, slug: &str) -> Result<String, Error> {
-        let base = format!("{NAME}.{slug}");
-        if !self.package_id_in_use(&base)? {
-            return Ok(base);
+    fn unique_package_id(&self, package_id: &str) -> Result<String, Error> {
+        if !self.package_id_in_use(package_id)? {
+            return Ok(package_id.to_owned());
         }
         let mut nth = 2;
         loop {
-            let id = format!("{base}.{nth}");
+            let id = format!("{package_id}.{nth}");
+            if !crate::is_package_id(&id) {
+                return Err(Error::PackageInUse(package_id.to_owned()));
+            }
             if !self.package_id_in_use(&id)? {
                 return Ok(id);
             }
@@ -1814,6 +1869,7 @@ fn write_theme_changes(config: &Config, old: &Theme, new: &Theme) -> Result<(), 
     changed!("control_tint", &old.control_tint, &new.control_tint);
     changed!("text_tint", &old.text_tint, &new.text_tint);
     changed!("icon_theme", &old.icon_theme, &new.icon_theme);
+    changed!("cursor_theme", &old.cursor_theme, &new.cursor_theme);
     changed!("font", &old.font, &new.font);
     changed!("mono_font", &old.mono_font, &new.mono_font);
     changed!("corner_radii", old.corner_radii, new.corner_radii);
@@ -1857,6 +1913,7 @@ fn write_builder_changes(
     changed!("destructive", &old.destructive, &new.destructive);
     changed!("window_hint", &old.window_hint, &new.window_hint);
     changed!("icon_theme", &old.icon_theme, &new.icon_theme);
+    changed!("cursor_theme", &old.cursor_theme, &new.cursor_theme);
     changed!("font", &old.font, &new.font);
     changed!("mono_font", &old.mono_font, &new.mono_font);
     changed!("corner_radii", old.corner_radii, new.corner_radii);

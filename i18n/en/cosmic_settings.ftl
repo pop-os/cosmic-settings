@@ -368,6 +368,7 @@ appearance = Appearance
     .description = Wallpaper, colors, and the shape of the look on screen
 
 change-wallpaper = Change wallpaper
+no-wallpaper-selected = No wallpaper selected
 accent-color = Accent color
 app-background = Window background
 auto = Auto
@@ -465,6 +466,7 @@ window-management-appearance = Window management
 
 font-and-icons = Font and icons
 icons-theme = Icons theme
+cursor-theme = Cursor theme
 toolkit-theming = Toolkit theming
 interface-font = System font
 monospace-font = Monospace font
@@ -710,6 +712,14 @@ battery = Battery
 
 connected-devices = Connected devices
   .unknown = Unknown device
+
+power-button-led = Power button LED
+    .active-brightness = Active brightness
+    .off-brightness = Powered off brightness
+    .suspend-brightness = Suspended brightness
+    .suspend-mode = Suspended mode
+    .continuous = Continuous
+    .pulse = Pulse
 
 power-mode = Power mode
     .battery = Extended battery life
@@ -1075,6 +1085,26 @@ legacy-app-global-shortcuts = Global shortcuts in X11 applications
     .combination = All keys while modifiers Super, Control or Alt are being pressed
     .all = All keys
     .mouse = Mouse button events in X11 applications
+
+legacy-app-input-emulation = Input emulation in X11 applications
+    .desc = Some X11 applications, like Steam Input or automation tools, emulate keyboard and mouse input. Emulated input can reach any window, so COSMIC asks before allowing it. Applications are identified by the name they report, which is not verified.
+    .allow-all = Allow all X11 applications without asking
+    .allow-all-desc = Applications you denied are still denied.
+    .apps = Application permissions
+    .apps-count = { $count ->
+        [0] None
+        [one] 1 application
+       *[other] { $count } applications
+    }
+    .remembered = Remembered applications
+    .remembered-desc = These answers are kept after you log out.
+    .empty = No remembered applications. Choose “Remember my choice” when an application asks, and it will appear here.
+    .allow = Allow
+    .deny = Deny
+    .remove = Forget
+    .session = This session
+    .session-desc = These answers last until you log out. The application will ask again next time.
+    .remember = Remember
 
 legacy-app-scaling = X11 window system application scaling
     .scaled-gaming = Optimize for gaming and full-screen apps

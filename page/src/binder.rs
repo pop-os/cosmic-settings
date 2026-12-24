@@ -3,7 +3,7 @@
 
 use crate::section::{self, Section};
 use crate::{Content, Info, Page};
-use cosmic::app::ContextDrawer;
+use cosmic::widget::ContextDrawer;
 use cosmic::{Element, Task};
 use regex::Regex;
 use slotmap::{SecondaryMap, SlotMap, SparseSecondaryMap};
@@ -147,9 +147,11 @@ impl<Message: Clone + 'static> Binder<Message> {
     /// Create a context drawer for the given page.
     #[must_use]
     #[inline]
-    pub fn context_drawer(&self, id: crate::Entity) -> Option<ContextDrawer<'_, Message>> {
-        let page = self.page.get(id)?;
-        page.context_drawer()
+    pub fn context_drawer(&self, id: crate::Entity) -> ContextDrawer<'_, Message> {
+        self.page
+            .get(id)
+            .map(|page| page.context_drawer())
+            .unwrap_or_else(|| cosmic::widget::context_drawer_disabled())
     }
 
     /// Create a dialog for the given page.

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::{ShortcutMessage, ShortcutModel};
-use cosmic::app::ContextDrawer;
 use cosmic::iced::platform_specific::shell::wayland::commands::keyboard_shortcuts_inhibit;
+use cosmic::widget::ContextDrawer;
 use cosmic::{Element, Task};
 use cosmic_settings_config::shortcuts::Action;
 use cosmic_settings_config::shortcuts::action::ResizeDirection;
@@ -49,7 +49,7 @@ impl page::Page<crate::pages::Message> for Page {
         Some(vec![sections.insert(shortcuts())])
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         self.model
             .context_drawer(crate::pages::Message::ManageWindowShortcuts)
     }

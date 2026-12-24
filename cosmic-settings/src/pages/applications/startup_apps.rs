@@ -1,7 +1,6 @@
-use cosmic::app::ContextDrawer;
 use cosmic::iced::{Alignment, Length};
 use cosmic::widget::text_input::focus;
-use cosmic::widget::{button, icon, settings, text};
+use cosmic::widget::{ContextDrawer, button, icon, settings, text};
 use cosmic::{Apply, Element, Task, task, widget};
 use cosmic_settings_page::section::Entity;
 use cosmic_settings_page::{self as page, Content, Info, Section};
@@ -28,7 +27,7 @@ pub struct Page {
     on_enter_handle: Option<cosmic::iced::task::Handle>,
     cached_startup_apps: Option<CachedApps>,
     application_search: String,
-    context: Option<Context>,
+    context: Context,
     app_to_remove: Option<DesktopEntry>,
     target_directory_type: Option<DirectoryType>,
 }
@@ -40,7 +39,7 @@ impl Default for Page {
             on_enter_handle: None,
             cached_startup_apps: None,
             application_search: String::new(),
-            context: None,
+            context: Context::AddApplication(DirectoryType::User),
             app_to_remove: None,
             target_directory_type: None,
         }
@@ -116,25 +115,22 @@ impl page::Page<crate::pages::Message> for Page {
         Some(vec![sections.insert(apps())])
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         match &self.context {
-            Some(Context::AddApplication(directory_type)) => {
+            Context::AddApplication(directory_type) => {
                 let search = widget::search_input("", &self.application_search)
                     .on_input(|i| Message::ApplicationSearch(i).into())
                     .on_clear(Message::ApplicationSearch(String::new()).into())
                     .id(ADD_APPLICATION_SEARCH.clone())
                     .apply(Element::from);
 
-                Some(
-                    cosmic::app::context_drawer(
-                        self.add_application_context_view(directory_type.clone()),
-                        crate::pages::Message::CloseContextDrawer,
-                    )
-                    .title(fl!("startup-apps", "add-startup-app"))
-                    .header(search),
+                cosmic::widget::context_drawer(
+                    self.add_application_context_view(directory_type.clone()),
+                    crate::pages::Message::CloseContextDrawer,
                 )
+                .title(fl!("startup-apps", "add-startup-app"))
+                .header(search)
             }
-            None => None,
         }
     }
 
@@ -217,7 +213,7 @@ impl page::Page<crate::pages::Message> for Page {
 }
 
 impl Page {
-    pub fn update(&mut self, message: Message) -> Task<crate::Message> {
+    pub fn update(&mut self, core: &mut cosmic::Core, message: Message) -> Task<crate::Message> {
         match message {
             Message::UpdateStartupApplications(cached_apps) => {
                 self.cached_startup_apps = Some(cached_apps);
@@ -226,7 +222,7 @@ impl Page {
                 self.application_search = search;
             }
             Message::ShowApplicationSidebar(directory_type) => {
-                self.context = Some(Context::AddApplication(directory_type));
+                self.context = Context::AddApplication(directory_type);
                 return cosmic::task::message(crate::app::Message::OpenContextDrawer(self.entity))
                     .chain(task::message(Message::FocusAddApplicationSearch));
             }
@@ -267,7 +263,7 @@ impl Page {
                     }
                 }
 
-                self.context = None;
+                return cosmic::Task::done(crate::pages::Message::CloseContextDrawer.into());
             }
             Message::RemoveStartupApplication(directory_type, app, confirm) => {
                 if !confirm {
@@ -313,33 +309,29 @@ impl Page {
                     }
                     self.app_to_remove = None;
                     self.target_directory_type = None;
-                    self.context = None;
                 }
             }
             Message::CancelRemoveStartupApplication => {
                 self.app_to_remove = None;
                 self.target_directory_type = None;
-                self.context = None;
             }
-            Message::FocusAddApplicationSearch => {
+            Message::FocusAddApplicationSearch if core.show_context() => {
                 // retry until the widget is in the tree and focused or the dialog is removed.
-                if matches!(self.context, Some(Context::AddApplication(_))) {
-                    return cosmic::iced::runtime::task::widget(
-                        cosmic::iced::core::widget::operation::focusable::find_focused(),
-                    )
-                    .collect()
-                    .then(|id| {
-                        if id
-                            .first()
-                            .is_some_and(|id| *id == ADD_APPLICATION_SEARCH.clone())
-                        {
-                            Task::none()
-                        } else {
-                            focus(ADD_APPLICATION_SEARCH.clone())
-                                .chain(task::message(Message::FocusAddApplicationSearch))
-                        }
-                    });
-                }
+                return cosmic::iced::runtime::task::widget(
+                    cosmic::iced::core::widget::operation::focusable::find_focused(),
+                )
+                .collect()
+                .then(|id| {
+                    if id
+                        .first()
+                        .is_some_and(|id| *id == ADD_APPLICATION_SEARCH.clone())
+                    {
+                        Task::none()
+                    } else {
+                        focus(ADD_APPLICATION_SEARCH.clone())
+                            .chain(task::message(Message::FocusAddApplicationSearch))
+                    }
+                });
             }
             _ => {}
         }
@@ -357,8 +349,20 @@ impl Page {
         let search_input = &self.application_search.trim().to_lowercase();
 
         if let Some(startup_apps) = &self.cached_startup_apps {
+            let all_startup_apps: HashSet<(&str, PathBuf)> = startup_apps
+                .apps
+                .values()
+                .flatten()
+                .map(|app| {
+                    (
+                        app.appid.as_str(),
+                        std::fs::read_link(app.path.clone()).unwrap_or(app.path.clone()),
+                    )
+                })
+                .collect();
             for app in &startup_apps.all_apps {
-                if let Some(name) = app.name(&startup_apps.locales)
+                if !all_startup_apps.contains(&(app.appid.as_str(), app.path.clone()))
+                    && let Some(name) = app.name(&startup_apps.locales)
                     && let Some(exec) = app.exec()
                     && (search_input.is_empty()
                         || exec.to_lowercase().contains(search_input)

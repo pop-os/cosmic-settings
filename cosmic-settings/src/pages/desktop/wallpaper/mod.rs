@@ -11,17 +11,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use cosmic::app::ContextDrawer;
 #[cfg(feature = "xdg-portal")]
 use cosmic::dialog::file_chooser;
-use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
 use cosmic::iced::runtime::core::image::Handle as ImageHandle;
 use cosmic::iced::{Alignment, Color, Length, Subscription, window};
 use cosmic::widget::color_picker::ColorPickerUpdate;
 use cosmic::widget::segmented_button::{self, SingleSelectModel};
 use cosmic::widget::space::horizontal as horizontal_space;
 use cosmic::widget::{
-    ColorPickerModel, button, dropdown, icon, list_column, row, settings, tab_bar, text,
+    ColorPickerModel, ContextDrawer, button, dropdown, icon, list_column, row, settings, tab_bar,
+    text,
 };
 use cosmic::{Apply, Element, Task, surface};
 use cosmic_bg_config::Source;
@@ -241,7 +240,7 @@ impl page::Page<crate::pages::Message> for Page {
         // Reclaim memory
         self.cached_display_handle = None;
         self.selection = Context::default();
-        self.outputs = SingleSelectModel::default();
+        self.outputs = SingleSelectModel::builder().text_ellipsize_end().build();
         self.config_dirty = false;
 
         // Cancel the on_enter task if it was running.
@@ -252,22 +251,24 @@ impl page::Page<crate::pages::Message> for Page {
         Task::none()
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
-        self.context_view.map(|view| {
-            cosmic::app::context_drawer(
-                match view {
-                    ContextView::AddColor => crate::widget::color_picker_context_view(
-                        None,
-                        fl!("reset-to-default").into(),
-                        Message::ColorAdd,
-                        &self.color_model,
-                    )
-                    .map(crate::pages::Message::DesktopWallpaper),
-                },
-                crate::pages::Message::CloseContextDrawer,
-            )
-            .title(fl!("color-picker"))
-        })
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
+        let Some(view) = self.context_view.as_ref() else {
+            return cosmic::widget::context_drawer_disabled();
+        };
+
+        cosmic::widget::context_drawer(
+            match view {
+                ContextView::AddColor => crate::widget::color_picker_context_view(
+                    None,
+                    fl!("reset-to-default").into(),
+                    Message::ColorAdd,
+                    &self.color_model,
+                )
+                .map(crate::pages::Message::DesktopWallpaper),
+            },
+            crate::pages::Message::CloseContextDrawer,
+        )
+        .title(fl!("color-picker"))
     }
 
     /// Watch for state changes from the cosmic-bg session service.
@@ -1396,7 +1397,6 @@ pub fn settings() -> Section<crate::pages::Message> {
             } else if page.show_tab_bar {
                 let element = tab_bar::horizontal(&page.outputs)
                     .button_alignment(Alignment::Center)
-                    .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
                     .on_activate(Message::Output);
 
                 children.push(element.into());

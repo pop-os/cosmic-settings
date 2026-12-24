@@ -6,6 +6,7 @@ use zbus::{Connection, ObjectPath};
 
 mod ppdaemon;
 mod s76powerdaemon;
+pub use s76powerdaemon::PowerDaemonProxy;
 
 pub trait SetPowerProfile {
     async fn set_power_profile(&self, profile: PowerProfile);
@@ -142,7 +143,8 @@ impl GetCurrentPowerProfile for S76Backend {
     }
 }
 
-async fn get_s76power_daemon_proxy<'a>() -> Result<s76powerdaemon::PowerDaemonProxy<'a>, ()> {
+pub(crate) async fn get_s76power_daemon_proxy<'a>()
+-> Result<s76powerdaemon::PowerDaemonProxy<'a>, ()> {
     let connection = match Connection::system().await {
         Ok(c) => c,
         Err(e) => {

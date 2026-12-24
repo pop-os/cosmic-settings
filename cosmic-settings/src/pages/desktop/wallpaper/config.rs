@@ -126,7 +126,11 @@ impl Config {
 
             for data_dir in data_dirs {
                 let potential_path = PathBuf::from(data_dir).join(BACKGROUNDS_DIR);
-                if let Ok(true) = &potential_path.try_exists() {
+                if let Ok(true) = &potential_path.try_exists()
+                    && potential_path
+                        .read_dir()
+                        .is_ok_and(|mut entries| entries.next().is_some())
+                {
                     return potential_path;
                 }
             }

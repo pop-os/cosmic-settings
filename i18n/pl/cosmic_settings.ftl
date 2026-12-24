@@ -182,6 +182,7 @@ accessibility = Dostępność
     .color-filters = Filtry kolorów
     .shake-cursor = Porusz energicznie kursorem by go znaleźć
     .shake-cursor-desc = Szybko ruszaj myszką by czasowo powiększyć kursor
+    .cursor-size = Rozmiar kursora
 hearing = Słuchanie
     .mono = Odtwarzaj dźwięk stereo jako mono
 default = Domyślne
@@ -255,6 +256,8 @@ never = Nigdy
 ## Desktop: Appearance
 
 appearance = Wygląd
+    .title = Dostosuj motyw
+    .description = Tapeta, kolory i kształty wyglądu ekranu
 accent-color = Kolory akcentów
 app-background = Tło okien
 auto = Automatyczne
@@ -267,7 +270,6 @@ export = Eksportuj
 hex = Hex
 import = Importuj
 light = Jasny
-mode-and-colors = Tryb i kolory
 recent-colors = Ostatnie kolory
 reset-to-default = Przywróć do ustawień domyślnych
 rgb = RGB
@@ -296,6 +298,9 @@ style = Styl
     .round = Okrągły
     .slightly-round = Lekko zaokrąglony
     .square = Kwadratowy
+    .frosty = Oszronione
+    .glassy = Szklane
+    .custom = Własne
     .frosted-glass = Oszronione szkło
     .frosted-system-interface = Interfejs systemu
     .frosted-system-interface-desc = Użyj oszronionego szkła do Programu startowego, biblioteki aplikacji, podglądu obszarów roboczych i elementów kontrolnych na ekranie
@@ -319,8 +324,6 @@ window-management-appearance = Zarządzanie oknami
 
 ### Experimental
 
-experimental-settings = Ustawienia eksperymentalne
-icons-and-toolkit = Motyw ikon i toolkitu
 interface-font = Czcionka systemowa
 monospace-font = Czcionka o stałej szerokości
 
@@ -989,3 +992,72 @@ drawing-tablet = Tablet graficzny
     .enabled = Aktywny
 tap-and-drag = Chwyć i przeciągnij
 drag-lock = Blokada przeciągania
+edit = Edytuj
+change-wallpaper = Zmień tapetę
+mode = Tryb
+theme-bundles-archive = Paczka motywów
+theme-bundles-theme-file = Starszy plik motywu
+theme-bundles-dark = Ciemny motyw
+theme-bundles-empty = Jeszcze nie zapisano motywu
+theme-bundles-import = Importuj motyw
+theme-bundles-import-file = Wybierz plik
+theme-bundles-import-input-label = Nazwa motywu
+theme-bundles-import-title = Importuj motyw
+theme-bundles-light = Jasny motyw
+theme-bundles-rename-title = Zmień nazwę motywu
+theme-bundles-save-as = Zapisz jako…
+theme-bundles-save-as-title = Zapisz motyw jako
+font-and-icons = Czcionka i ikony
+icons-theme = Motyw ikon
+toolkit-theming = Nadawanie motywu bibliotekom
+decoration-preference = Używane będą systemowe nagłówki okien gdzie to będzie możliwe
+    .desc = Aplikacje mogą używać własnych nagłówków okien w pewnych przypadkach
+frequency-daily = Codziennie
+frequency-weekly = Co tydzień
+frequency-monthly = Co miesiąc
+time-am = AM
+time-friday = Piątek
+time-hour = Godzina
+time-minute = Minuta
+time-monday = Poniedziałek
+time-pm = PM
+time-saturday = Sobota
+time-sunday = Niedziela
+time-thursday = Czwartek
+time-tuesday = Wtorek
+time-wednesday = Środa
+time-weekdays = Dni tygodnia
+system-and-app-updates = Aktualizacje systemu i aplikacji
+    .schedule = Automatyczny harmonogram aktualizacji
+    .automatic-toggle = Włącz automatyczne aktualizacje
+    .notifications-toggle = Powiadomienia o aktualizacjach
+no-wallpaper-selected = Nie wybrano tapety
+cursor-theme = Motyw wskaźnika
+power-button-led = LEDy przycisku zasilania
+    .active-brightness = Jasność w trakcie aktywności
+    .off-brightness = Jasność po wyłączeniu
+    .suspend-brightness = Jasność podczas wstrzymania
+    .suspend-mode = Tryb wstrzymania
+    .continuous = Ciągła
+    .pulse = Pulsująca
+legacy-app-input-emulation = Emulacja danych wejściowych w aplikacjach X11
+    .desc = Pewne aplikacje X11, jak dane wejściowe Steama lub narzędzia automatyzacji, emulują wejście myszki i klawiatury. Emulowane dane wejściowe mogą mieć dostęp do innych okien, więc COSMIC pyta o pozwolenie przed jego wydaniem. Aplikacje są identyfikowane przez nazwę, którą podają, a która jest nieweryfikowalna.
+    .allow-all = Pozwalaj wszystkim aplikacjom X11 bez pytania
+    .allow-all-desc = Aplikacje którym odmówiono dalej nie otrzymają pozwolenia
+    .apps = Uprawnienia aplikacji
+    .apps-count =
+        { $count ->
+            [0] Żadna
+            [one] 1 aplikacja
+            [few] { $count } aplikacje
+           *[other] { $count } aplikacji
+        }
+    .remembered = Zapamiętaj aplikacje
+    .remembered-desc = Zapamiętuje wybory nawet po wylogowaniu.
+    .empty = Brak zapamiętanych aplikacji. Wybierz „Zapamiętaj mój wybór” podczas okna wyboru aplikacji, po czym wyświetli się ona tutaj.
+    .allow = Pozwól
+    .deny = Odmów
+    .remove = Zapamiętajt
+    .session = Ta sesja
+    .session-desc = Ten wybór potrwa aż się wylogujesz. Ta aplikacja będzie po nim pytała o pozwolenie ponownie.
+    .remember = Zapamiętaj

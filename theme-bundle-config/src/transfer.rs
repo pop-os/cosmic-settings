@@ -12,8 +12,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::{
-    DEFAULT_PACKAGE_VERSION, Error, Mode, Package, Part, Store, interface_key, is_slug,
-    neutral_builder, neutral_theme, read, rename, version_of,
+    DEFAULT_PACKAGE_PREFIX, DEFAULT_PACKAGE_VERSION, Error, Mode, Package, Part, Store,
+    interface_key, is_slug, neutral_builder, neutral_theme, read, rename, version_of,
 };
 
 const METAINFO_SUFFIX: &str = ".metainfo.xml";
@@ -21,7 +21,6 @@ pub const VERSION: u64 = 1;
 pub const CONFIG_ROOT: &str = "config";
 pub const DATA_ROOT: &str = "data";
 
-const BUNDLE_ID: &str = "com.system76.CosmicThemeBundle.";
 const META_FORMAT: &str = "x-cosmic-format";
 const META_VERSION: &str = "x-cosmic-version";
 const META_SLUG: &str = "x-cosmic-slug";
@@ -29,12 +28,16 @@ const META_MODE: &str = "x-cosmic-mode";
 const META_PARTS: &str = "x-cosmic-parts";
 const META_ASSETS: &str = "x-cosmic-assets";
 
-const OPTIONAL_KEYS: [&str; 3] = ["icon_theme", "font", "mono_font"];
+const OPTIONAL_KEYS: [&str; 4] = ["icon_theme", "cursor_theme", "font", "mono_font"];
+
+/// Bundle fonts share one fixed directory.
+/// Adding or removing an entry straight in `fonts` changes its mtime,
+/// which makes fontconfig rescan every font there in all apps.
+const FONT_DIR: &str = "fonts/cosmic-theme-bundles";
 
 const MAX_DEPTH: usize = 64;
 const MAX_PATH: usize = 1024;
 const MAX_ASSET_ID: usize = 140;
-const MAX_PACKAGE_ID: usize = 80;
 
 /// A bundle written out as one file.
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +73,7 @@ pub struct Asset {
 pub enum AssetKind {
     Wallpaper,
     IconTheme,
+    CursorTheme,
     Font,
 }
 
@@ -160,7 +164,7 @@ impl Manifest {
         let slug = value(META_SLUG)
             .or_else(|| {
                 let id = package_id.as_str();
-                id.strip_prefix(BUNDLE_ID)
+                id.strip_prefix(DEFAULT_PACKAGE_PREFIX)
                     .or_else(|| id.rsplit('.').next())
                     .map(str::to_owned)
             })
@@ -235,20 +239,67 @@ fn metadata_value(key: &str, value: &str) -> Element {
 impl Store {
     pub fn export_live_archive(&self, mode: Mode, path: &Path) -> Result<Manifest, Error> {
         let theme = read::<Theme>(&self.live_config(Part::Theme, mode)?)?;
-        let default_name = crate::store_name(&theme, mode);
+        let live_name = crate::store_name(&theme, mode);
+        let file_name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let candidate = if path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        {
+            path.file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or(file_name)
+        } else {
+            file_name
+        };
         let name = path
             .file_stem()
             .and_then(|stem| stem.to_str())
             .filter(|stem| !stem.is_empty())
-            .map_or(default_name, str::to_owned);
-        let slug = crate::slugify(&name);
+            .map_or_else(|| live_name.clone(), str::to_owned);
         let active = self.find_active(mode).ok().flatten();
-        let package = active
-            .and_then(|bundle| bundle.package)
-            .unwrap_or_else(|| Package {
-                package_id: format!("{BUNDLE_ID}{slug}"),
-                version: DEFAULT_PACKAGE_VERSION.to_owned(),
-            });
+        let (name, slug, package) = if is_bundle_id(candidate) {
+            let name = active
+                .as_ref()
+                .map_or_else(|| live_name.clone(), |bundle| bundle.name.clone());
+            let slug = active
+                .as_ref()
+                .map_or_else(|| crate::slugify(&name), |bundle| bundle.slug.clone());
+            let version = active
+                .as_ref()
+                .and_then(|bundle| bundle.package.as_ref())
+                .map_or_else(
+                    || DEFAULT_PACKAGE_VERSION.to_owned(),
+                    |package| package.version.clone(),
+                );
+            (
+                name,
+                slug,
+                Package {
+                    package_id: candidate.to_owned(),
+                    version,
+                },
+            )
+        } else {
+            if candidate.split('.').count() >= 3 {
+                tracing::warn!(
+                    name = candidate,
+                    "the export name is not a valid bundle ID, so the default prefix is used"
+                );
+            }
+            let slug = crate::slugify(&name);
+            let package = active
+                .as_ref()
+                .and_then(|bundle| bundle.package.clone())
+                .unwrap_or_else(|| Package {
+                    package_id: format!("{DEFAULT_PACKAGE_PREFIX}{slug}"),
+                    version: DEFAULT_PACKAGE_VERSION.to_owned(),
+                });
+            (name, slug, package)
+        };
 
         self.export_tree(
             |part| Self::bundle_id(&slug, part),
@@ -301,7 +352,7 @@ impl Store {
         }
         let package_id = &package.package_id;
         let package_version = &package.version;
-        if !is_component_id(package_id) {
+        if !crate::is_package_id(package_id) {
             return Err(Error::Archive(format!(
                 "the bundle names an invalid package id: {package_id:.64}"
             )));
@@ -320,6 +371,15 @@ impl Store {
         let icon_asset = (icontheme_is_custom(theme)
             && icon_theme_dir(&theme.icon_theme).is_some())
         .then(|| assets.reserve_id(format!("{package_id}.icons")));
+        // A cursor theme that is the same as the icon theme
+        let cursor_asset = theme
+            .cursor_theme
+            .as_deref()
+            .filter(|name| cursor_theme_dir(name).is_some())
+            .map(|name| match &icon_asset {
+                Some(icon_asset) if name == theme.icon_theme => icon_asset.clone(),
+                _ => assets.reserve_id(format!("{package_id}.cursors")),
+            });
 
         let mut exported_theme = neutral_theme(theme);
         let builder = self
@@ -343,6 +403,10 @@ impl Store {
         if let Some(icon_asset) = &icon_asset {
             exported_theme.icon_theme.clone_from(icon_asset);
             exported_builder.icon_theme.clone_from(icon_asset);
+        }
+        if let Some(cursor_asset) = &cursor_asset {
+            exported_theme.cursor_theme = Some(cursor_asset.clone());
+            exported_builder.cursor_theme = Some(cursor_asset.clone());
         }
 
         let mut parts = Vec::new();
@@ -418,6 +482,13 @@ impl Store {
                     ron::ser::to_string(icon_asset)
                         .map(String::into_bytes)
                         .map_err(|err| Error::Archive(format!("icon theme: {err}")))?
+                } else if let Some(cursor_asset) = &cursor_asset
+                    && matches!(part, Part::Theme | Part::Builder)
+                    && key == "cursor_theme"
+                {
+                    ron::ser::to_string(&Some(cursor_asset))
+                        .map(String::into_bytes)
+                        .map_err(|err| Error::Archive(format!("cursor theme: {err}")))?
                 } else {
                     bytes
                 };
@@ -477,6 +548,12 @@ impl Store {
         if let Some(icon_asset) = &icon_asset {
             assets.icon_theme(icon_asset, &theme.icon_theme);
         }
+        if let Some(cursor_asset) = &cursor_asset
+            && Some(cursor_asset) != icon_asset.as_ref()
+            && let Some(name) = &theme.cursor_theme
+        {
+            assets.cursor_theme(cursor_asset, name);
+        }
         if theme.font.family != DEFAULT_FONT_FAMILY
             || theme.mono_font.family != cosmic_theme::DEFAULT_MONOSPACE_FONT_FAMILY
         {
@@ -534,7 +611,7 @@ impl Store {
                 manifest.slug
             )));
         }
-        if !is_component_id(&manifest.package_id) {
+        if !crate::is_package_id(&manifest.package_id) {
             return Err(Error::Archive(format!(
                 "the archive names an invalid package id: {:.64}",
                 manifest.package_id
@@ -568,15 +645,13 @@ impl Store {
         if self.system_bundle(&slug).is_ok() {
             return Err(Error::SystemBundle(slug));
         }
-        let package_id = if self.package_id_in_use(&manifest.package_id)? {
-            self.unique_package_id(&slug)?
-        } else {
-            manifest.package_id.clone()
-        };
+        let package_id = self.unique_package_id(&manifest.package_id)?;
 
         let mut used = BTreeSet::new();
         let mut plans = Vec::new();
         let mut wallpaper_paths = Vec::new();
+        // "archived id" to "installed id", for theme keys that name an asset
+        let mut theme_ids = Vec::new();
         for asset in &manifest.assets {
             if !look_assets && asset.kind != AssetKind::Wallpaper {
                 continue;
@@ -594,15 +669,17 @@ impl Store {
                     used.insert(id.clone());
                     (data.join("cosmic").join(&id), id)
                 }
-                AssetKind::IconTheme => {
+                AssetKind::IconTheme | AssetKind::CursorTheme => {
                     let id = unique_installed_id(&data.join("icons"), &base, &used);
                     used.insert(id.clone());
+                    theme_ids.push((asset.id.clone(), id.clone()));
                     (data.join("icons").join(&id), id)
                 }
                 AssetKind::Font => {
-                    let id = unique_installed_id(&data.join("fonts"), &base, &used);
+                    let fonts = font_dir(&receipt_dir(self), &data)?;
+                    let id = unique_installed_id(&fonts, &base, &used);
                     used.insert(id.clone());
-                    (data.join("fonts").join(&id), id)
+                    (fonts.join(&id), id)
                 }
             };
             if asset.kind == AssetKind::Wallpaper {
@@ -658,6 +735,7 @@ impl Store {
             if let Some(icon_id) = &icon_id {
                 rewrite_imported_icon_theme(self, &slug, icon_id)?;
             }
+            rewrite_imported_cursor_theme(self, &slug, &theme_ids)?;
 
             rewrite_backgrounds(self, &slug, &wallpaper_paths)?;
             self.write_imported_name(&slug, &name)?;
@@ -711,11 +789,52 @@ struct InstalledAsset {
     kind: AssetKind,
 }
 
+fn receipt_dir(store: &Store) -> PathBuf {
+    store.state_dir().join("theme-bundles")
+}
+
 fn receipt_path(store: &Store, slug: &str) -> PathBuf {
-    store
-        .state_dir()
-        .join("theme-bundles")
-        .join(format!("{slug}.ron"))
+    receipt_dir(store).join(format!("{slug}.ron"))
+}
+
+/// The bundle font directory.
+/// Creates the font directory for all bundles.
+/// If a bundle has already installed its font in the root of `fonts` it will
+/// move it to the new `FONT_DIR`.
+fn font_dir(receipts: &Path, data: &Path) -> Result<PathBuf, Error> {
+    let dir = data.join(FONT_DIR);
+    if dir.exists() {
+        return Ok(dir);
+    }
+    fs::create_dir_all(&dir).map_err(|err| Error::Io(dir.clone(), err))?;
+
+    for entry in fs::read_dir(receipts).into_iter().flatten().flatten() {
+        let Some(receipt) = fs::read_to_string(entry.path())
+            .ok()
+            .and_then(|text| ron::from_str::<Receipt>(&text).ok())
+        else {
+            continue;
+        };
+        for asset in &receipt.assets {
+            if asset.kind != AssetKind::Font || !owns_asset(&receipt.package_id, asset) {
+                continue;
+            }
+            let legacy = data.join("fonts").join(&asset.id);
+            // Left in place on failure, removal still finds it there.
+            if legacy.is_dir()
+                && let Err(err) = fs::rename(&legacy, dir.join(&asset.id))
+            {
+                tracing::warn!(?legacy, %err, "failed to move bundle fonts");
+            }
+        }
+    }
+    Ok(dir)
+}
+
+fn owns_asset(package_id: &str, asset: &InstalledAsset) -> bool {
+    is_asset_id(&asset.id)
+        && Path::new(&asset.id).components().count() == 1
+        && asset.id.starts_with(&format!("{package_id}."))
 }
 
 fn save_receipt(store: &Store, receipt: &Receipt) -> Result<(), Error> {
@@ -736,7 +855,7 @@ pub(crate) fn remove_installed_assets(store: &Store, slug: &str) -> Result<(), E
     };
     let receipt =
         ron::from_str::<Receipt>(&text).map_err(|err| Error::Archive(format!("receipt: {err}")))?;
-    if !is_slug(&receipt.slug) || !is_component_id(&receipt.package_id) {
+    if !is_slug(&receipt.slug) || !crate::is_package_id(&receipt.package_id) {
         return Ok(());
     }
     let data = xdg::BaseDirectories::new()
@@ -770,16 +889,20 @@ fn installed_asset_path(
     slug: &str,
     asset: &InstalledAsset,
 ) -> Option<PathBuf> {
-    let prefix = format!("{package_id}.");
-    if !is_asset_id(&asset.id)
-        || Path::new(&asset.id).components().count() != 1
-        || !asset.id.starts_with(&prefix)
-    {
+    if !owns_asset(package_id, asset) {
         return None;
     }
     Some(match asset.kind {
-        AssetKind::IconTheme => data.join("icons").join(&asset.id),
-        AssetKind::Font => data.join("fonts").join(&asset.id),
+        AssetKind::IconTheme | AssetKind::CursorTheme => data.join("icons").join(&asset.id),
+        AssetKind::Font => {
+            let installed = data.join(FONT_DIR).join(&asset.id);
+            let legacy = data.join("fonts").join(&asset.id);
+            if installed.exists() || !legacy.exists() {
+                installed
+            } else {
+                legacy
+            }
+        }
         AssetKind::Wallpaper => {
             let installed = data.join("cosmic").join(&asset.id);
             let legacy = data.join("cosmic").join(slug).join("wallpapers");
@@ -819,6 +942,7 @@ fn asset_base_id(package_id: &str, asset: &Asset) -> String {
     }
     match asset.kind {
         AssetKind::IconTheme => format!("{package_id}.icons"),
+        AssetKind::CursorTheme => format!("{package_id}.cursors"),
         AssetKind::Font => format!(
             "{package_id}.fonts.{}",
             crate::slugify(if asset.name.is_empty() {
@@ -859,7 +983,7 @@ fn install_asset(plan: &AssetPlan) -> Result<(), Error> {
                 Err(Error::Archive("wallpaper asset is missing".to_owned()))
             }
         }
-        AssetKind::IconTheme | AssetKind::Font => {
+        AssetKind::IconTheme | AssetKind::CursorTheme | AssetKind::Font => {
             if !plan.source.is_dir() {
                 return Err(Error::Archive("asset is not a directory".to_owned()));
             }
@@ -884,6 +1008,49 @@ fn rewrite_imported_icon_theme(store: &Store, slug: &str, icon_id: &str) -> Resu
             Part::Builder => {
                 if let Ok(mut builder) = config.get::<ThemeBuilder>(crate::BASE) {
                     builder.icon_theme = icon_id.to_owned();
+                    config.set(crate::BASE, builder)?;
+                }
+            }
+            Part::Background => {}
+        }
+    }
+    Ok(())
+}
+
+/// Point the imported bundle's cursor theme at its installed asset (if it names one).
+fn rewrite_imported_cursor_theme(
+    store: &Store,
+    slug: &str,
+    theme_ids: &[(String, String)],
+) -> Result<(), Error> {
+    let installed = |name: &Option<String>| {
+        let name = name.as_deref()?;
+        theme_ids
+            .iter()
+            .find(|(archived, _)| archived == name)
+            .map(|(_, id)| Some(id.clone()))
+    };
+    for part in [Part::Theme, Part::Builder] {
+        let config = store.bundle_config(slug, part)?;
+        if let Ok(name) = config.get::<Option<String>>("cursor_theme")
+            && let Some(id) = installed(&name)
+        {
+            config.set("cursor_theme", id)?;
+        }
+        match part {
+            Part::Theme => {
+                if let Ok(mut theme) = config.get::<Theme>(crate::BASE)
+                    && let Some(id) = installed(&theme.cursor_theme)
+                {
+                    theme.cursor_theme = id;
+                    config.set(crate::BASE, theme)?;
+                }
+            }
+            Part::Builder => {
+                if let Ok(mut builder) = config.get::<ThemeBuilder>(crate::BASE)
+                    && let Some(id) = installed(&builder.cursor_theme)
+                {
+                    builder.cursor_theme = id;
                     config.set(crate::BASE, builder)?;
                 }
             }
@@ -1030,6 +1197,20 @@ impl Assets {
         });
     }
 
+    fn cursor_theme(&mut self, id: &str, name: &str) {
+        let Some(dir) = cursor_theme_dir(name) else {
+            return;
+        };
+        let root = format!("{DATA_ROOT}/icons/{id}");
+        self.carry_tree(&dir, &root);
+        self.records.push(Asset {
+            id: id.to_owned(),
+            kind: AssetKind::CursorTheme,
+            path: root,
+            name: name.to_owned(),
+        });
+    }
+
     fn font(&mut self, index: &FontIndex, config: &FontConfig, default: &str) {
         if config.family == default {
             return;
@@ -1101,6 +1282,7 @@ fn is_default_key(key: &str, bytes: &[u8]) -> bool {
         "icon_theme" => {
             ron::from_str::<String>(&bytes).is_ok_and(|name| name == DEFAULT_ICON_THEME)
         }
+        "cursor_theme" => ron::from_str::<Option<String>>(&bytes).is_ok_and(|name| name.is_none()),
         "font" => {
             ron::from_str::<FontConfig>(&bytes).is_ok_and(|font| font == FontConfig::default())
         }
@@ -1139,10 +1321,7 @@ fn write_archive(
         .unix_permissions(0o644);
 
     let written = (|| {
-        zip.start_file(
-            format!("{BUNDLE_ID}{}{METAINFO_SUFFIX}", manifest.slug),
-            text,
-        )?;
+        zip.start_file(format!("{}{METAINFO_SUFFIX}", manifest.package_id), text)?;
         zip.write_all(&manifest.to_xml()?)
             .map_err(|err| Error::Io(path.to_path_buf(), err))?;
         for (name, bytes) in configs {
@@ -1173,15 +1352,24 @@ pub fn archive_name(path: &Path) -> Result<String, Error> {
 }
 
 fn read_manifest(archive: &mut ZipArchive<File>) -> Result<Manifest, Error> {
-    let name = archive
-        .file_names()
-        .find(|name| !name.contains('/') && name.ends_with(METAINFO_SUFFIX))
-        .map(str::to_owned)
-        .ok_or_else(|| {
-            Error::Archive(format!(
-                "the archive holds no root *{METAINFO_SUFFIX} metadata file"
-            ))
+    let mut found_name: Option<String> = None;
+    for result in archive.file_names() {
+        let name = result.map_err(|why| {
+            Error::Archive(format!("the archive contains a malformed file: {why:?}"))
         })?;
+
+        if !name.contains('/') && name.ends_with(METAINFO_SUFFIX) {
+            found_name = Some(String::from(name));
+            break;
+        }
+    }
+
+    let name = found_name.ok_or_else(|| {
+        Error::Archive(format!(
+            "the archive holds no root *{METAINFO_SUFFIX} metadata file"
+        ))
+    })?;
+
     let mut entry = archive.by_name(&name)?;
     let mut bytes = Vec::new();
     entry
@@ -1197,13 +1385,13 @@ fn extract(archive: &mut ZipArchive<File>, into: &Path) -> Result<(), Error> {
         let mut entry = archive.by_index(index)?;
         let Some(name) = entry.enclosed_name() else {
             return Err(Error::Archive(format!(
-                "the archive holds a path that leaves it: {}",
+                "the archive holds a path that leaves it: {:?}",
                 entry.name()
             )));
         };
         if entry.is_symlink() {
             return Err(Error::Archive(format!(
-                "the archive holds a symlink, which is not accepted: {}",
+                "the archive holds a symlink, which is not accepted: {:?}",
                 entry.name()
             )));
         }
@@ -1329,16 +1517,8 @@ fn is_asset_id(id: &str) -> bool {
         })
 }
 
-fn is_component_id(id: &str) -> bool {
-    !id.is_empty()
-        && id.len() <= MAX_PACKAGE_ID
-        && id.contains('.')
-        && id.split('.').all(|segment| {
-            !segment.is_empty()
-                && segment
-                    .chars()
-                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
-        })
+fn is_bundle_id(id: &str) -> bool {
+    id.split('.').count() >= 3 && crate::is_package_id(id)
 }
 
 fn icon_theme_dir(name: &str) -> Option<PathBuf> {
@@ -1346,6 +1526,21 @@ fn icon_theme_dir(name: &str) -> Option<PathBuf> {
         .into_iter()
         .map(|dir| dir.join("icons").join(name))
         .find(|dir| dir.join("index.theme").is_file())
+}
+
+/// Where an Xcursor theme lives:
+/// - `~/.icons`
+/// - ot an XDG icons directory with a `cursors/` subdir.
+fn cursor_theme_dir(name: &str) -> Option<PathBuf> {
+    if name.is_empty() || Path::new(name).components().count() != 1 {
+        return None;
+    }
+    std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join(".icons"))
+        .into_iter()
+        .chain(data_dirs().into_iter().map(|dir| dir.join("icons")))
+        .map(|dir| dir.join(name))
+        .find(|dir| dir.join("cursors").is_dir())
 }
 
 fn data_dirs() -> Vec<PathBuf> {

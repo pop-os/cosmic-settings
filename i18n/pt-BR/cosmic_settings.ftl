@@ -124,12 +124,13 @@ accessibility = Acessibilidade
     .high-contrast = Modo de alto contraste
     .invert-colors = Inverter cores
     .color-filters = Filtros de cor
-    .shake-cursor = Agite o ponteiro para encontrá-lo
+    .shake-cursor = Agitar o ponteiro para encontrá-lo
     .shake-cursor-desc = Agite rapidamente o mouse para ampliar temporariamente o ponteiro
+    .cursor-size = Tamanho do ponteiro
 hearing = Audição
     .mono = Reproduzir áudio estéreo como mono
 default = Padrão
-magnifier = Ampliador de tela
+magnifier = Lupa
     .controls =
         Ou use teclas de atalho: { $zoom_in ->
             [zero] { "" }
@@ -197,6 +198,8 @@ never = Nunca
 ## Desktop: Appearance
 
 appearance = Aparência
+    .title = Personalizar tema
+    .description = Plano de fundo, cores e o formato da aparência na tela
 accent-color = Cor de destaque
 app-background = Fundo de janela
 auto = Automático
@@ -209,7 +212,6 @@ export = Exportar
 hex = Hex
 import = Importar
 light = Estilo claro
-mode-and-colors = Modo e cores
 recent-colors = Cores recentes
 reset-to-default = Restaurar padrão
 rgb = RGB
@@ -238,15 +240,18 @@ style = Estilo
     .round = Arredondado
     .slightly-round = Levemente arredondado
     .square = Quadrado
+    .frosty = Fosco
+    .glassy = Vítreo
+    .custom = Personalizado
     .frosted-glass = Vidro fosco
     .frosted-system-interface = Interface do sistema
-    .frosted-system-interface-desc = Aplica efeito de vidro fosco ao lançador, à biblioteca de aplicativos, à visão geral dos espaços de trabalho e aos controles na tela
+    .frosted-system-interface-desc = Aplica um efeito de vidro fosco ao lançador, à biblioteca de aplicativos, à visão geral dos espaços de trabalho e aos controles na tela
     .frosted-windows = Janelas
-    .frosted-windows-desc = Aplica efeito de vidro fosco a janelas e caixas de diálogo
+    .frosted-windows-desc = Aplica um efeito de vidro fosco a janelas e a caixas de diálogo
     .frosted-panels = Painéis
     .frosted-panels-desc = Aplica efeito de vidro fosco ao painel e à dock
     .frosted-applets = Miniaplicativos
-    .frosted-applets-desc = Aplica efeito de vidro fosco aos menus dos miniaplicativos no painel e na dock
+    .frosted-applets-desc = Aplica um efeito de vidro fosco aos menus dos miniaplicativos no painel e na dock
     .frosted-thickness = Espessura do efeito fosco
     .less = menor
     .more = maior
@@ -261,8 +266,6 @@ window-management-appearance = Gerenciamento de Janelas
 
 ### Experimental
 
-experimental-settings = Configurações Experimentais
-icons-and-toolkit = Ícones e temas de toolkit
 interface-font = Fonte do sistema
 monospace-font = Fonte monoespaçada
 
@@ -331,7 +334,7 @@ window-controls = Controles de janela
     .active-window-hint = Mostrar realce da janela ativa
 focus-navigation = Navegação de foco
     .focus-follows-cursor = O foco segue o cursor
-    .focus-follows-cursor-delay = Atraso do foco que segue o cursor em ms
+    .focus-follows-cursor-delay = Atraso do foco ao seguir o cursor (em ms)
     .cursor-follows-focus = O cursor segue o foco
 
 ## Desktop: Workspaces
@@ -547,7 +550,7 @@ cancel = Cancelar
 command = Comando
 custom = Personalizado
 debug = Debug
-disabled = Desativado
+disabled = Desabilitado
 input-source-switch = Alterar fonte de entrada de idioma do teclado
 migrate-workspace-prev = Migrar o espaço de trabalho para a saída anterior
 migrate-workspace-next = Migrar o espaço de trabalho para a próxima saída
@@ -702,12 +705,12 @@ switch-workspaces = Alternar entre espaços de trabalho
     .horizontal = Deslizar quatro dedos para a direita ou esquerda
     .vertical = Deslizar quatro dedos para cima ou para baixo
 switch-between-windows = Alternar entre janelas
-open-application-library = Abrir o menu de aplicativos
+open-application-library = Abrir a biblioteca de aplicativos
 open-workspaces-view = Abrir a visão geral dos espaços de trabalho
 
 ## Time & Language
 
-time = Hora e Idioma
+time = Hora e idioma
 time-date = Data e hora
     .auto = Definir automaticamente
     .auto-ntp = A data e a hora serão atualizadas automaticamente quando o fuso horário for definido
@@ -778,7 +781,7 @@ legacy-app-global-shortcuts = Atalhos globais em aplicativos X11
     .combination = Todas as teclas enquanto modificadores Super, Control ou Alt estão sendo pressionados
     .all = Todas as teclas
     .mouse = Eventos de botão de mouse em aplicativos X11
-legacy-app-scaling = Dimensionamento de Aplicativos X11
+legacy-app-scaling = Escalonamento de aplicativos X11
     .scaled-gaming = Otimizar para jogos e aplicativos em tela cheia
     .gaming-description = Os aplicativos X11 podem parecer um pouco maiores/menores em comparação aos aplicativos Wayland.
     .scaled-applications = Otimizar para aplicativos
@@ -893,7 +896,7 @@ xdg-entry-date-time-keywords = COSMIC;Hora;Fuso;
 xdg-entry-desktop-comment = Plano de fundo, aparência, painel, dock, gerenciamento de janelas e configurações de espaços de trabalho
 xdg-entry-wallpaper = Plano de fundo
 xdg-entry-keyboard = Teclado
-xdg-entry-a11y-comment = Leitor de tela, ampliador de tela, alto contraste e filtros de cor
+xdg-entry-a11y-comment = Leitor de tela, lupa, alto contraste e filtros de cor
 xdg-entry-displays = Telas
 xdg-entry-network = Rede e conexão sem fio
 xdg-entry-date-time = Data e hora
@@ -972,3 +975,71 @@ drawing-tablet = Mesa digitalizadora
 xdg-entry-drawing-tablet-comment = Mapeamento da tela
 tap-and-drag = Tocar e arrastar
 drag-lock = Bloqueio do arrasto
+edit = Editar
+change-wallpaper = Alterar plano de fundo
+mode = Modo
+theme-bundles-archive = Pacote de temas
+theme-bundles-theme-file = Arquivo de tema legado
+theme-bundles-dark = Tema escuro
+theme-bundles-empty = Ainda não há temas salvos
+theme-bundles-import = Importar tema
+theme-bundles-import-file = Selecionar arquivo
+theme-bundles-import-input-label = Nome do tema
+theme-bundles-import-title = Importar tema
+theme-bundles-light = Tema claro
+theme-bundles-rename-title = Renomear tema
+theme-bundles-save-as = Salvar como...
+theme-bundles-save-as-title = Salvar tema como
+font-and-icons = Fonte e ícones
+icons-theme = Tema de ícones
+toolkit-theming = Tema do toolkit
+decoration-preference = Use os cabeçalhos de janela do sistema sempre que possível
+    .desc = Em alguns casos, os aplicativos podem usar seus próprios cabeçalhos de janela
+frequency-daily = Diariamente
+frequency-weekly = Semanalmente
+frequency-monthly = Mensalmente
+time-am = AM
+time-friday = Sexta-feira
+time-minute = Minuto
+time-monday = Segunda-feira
+time-hour = Hora
+time-pm = PM
+time-saturday = Sábado
+time-sunday = Domingo
+time-thursday = Quinta-feira
+time-tuesday = Terça-feira
+time-wednesday = Quarta-feira
+time-weekdays = Dias úteis
+system-and-app-updates = Atualizações de sistema e aplicativos
+    .schedule = Agendamento de atualizações automáticas
+    .automatic-toggle = Ativar atualizações automáticas
+    .notifications-toggle = Notificar sobre atualizações
+no-wallpaper-selected = Nenhum plano de fundo selecionado
+cursor-theme = Tema do cursor
+power-button-led = LED do botão ligar/desligar
+    .active-brightness = Brilho ativo
+    .off-brightness = Brilho desligado
+    .suspend-brightness = Brilho suspenso
+    .suspend-mode = Modo suspenso
+    .continuous = Contínuo
+    .pulse = Pulsante
+legacy-app-input-emulation = Emulação de entrada em aplicativos X11
+    .desc = Alguns aplicativos X11, como o Steam Input ou ferramentas de automação, emulam entradas de teclado e mouse. Como a entrada emulada pode alcançar qualquer janela, o COSMIC solicita permissão antes de permiti-la. Os aplicativos são identificados pelo nome que informam, o qual não é verificado.
+    .allow-all = Permitir todos os aplicativos X11 sem solicitar permissão
+    .allow-all-desc = Aplicativos aos quais você negou permissão continuarão com o acesso negado.
+    .apps = Permissões de aplicativos
+    .apps-count =
+        { $count ->
+            [0] Nenhum
+            [one] 1 aplicativo
+           *[other] { $count } aplicativos
+        }
+    .remembered = Aplicativos memorizados
+    .remembered-desc = Estas definições são mantidas mesmo após você encerrar a sessão.
+    .empty = Nenhum aplicativo memorizado. Selecione “Lembrar minha escolha” quando um aplicativo solicitar permissão, e ele aparecerá aqui.
+    .allow = Permitir
+    .deny = Negar
+    .remove = Esquecer
+    .session = Esta sessão
+    .session-desc = Estas definições permanecem válidas até você encerrar a sessão. O aplicativo solicitará permissão novamente na próxima vez.
+    .remember = Lembrar

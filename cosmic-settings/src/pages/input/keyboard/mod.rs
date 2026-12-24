@@ -5,10 +5,11 @@ pub mod shortcuts;
 
 use std::cmp;
 
-use cosmic::app::{ContextDrawer, context_drawer};
 use cosmic::cosmic_config::{self, ConfigSet};
 use cosmic::iced::{Alignment, Length};
-use cosmic::widget::{self, ListColumn, button, container, icon, list, row, settings};
+use cosmic::widget::{
+    self, ContextDrawer, ListColumn, button, container, context_drawer, icon, list, row, settings,
+};
 use cosmic::{Apply, Element, Task, theme};
 use cosmic_comp_config::{KeyboardConfig, NumlockState, XkbConfig};
 use cosmic_settings_page::{self as page, Section, section};
@@ -345,8 +346,12 @@ impl page::Page<crate::pages::Message> for Page {
             .description(fl!("xdg-entry-keyboard-comment"))
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
-        self.context.as_ref().map(|context| match context {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
+        let Some(context) = self.context.as_ref() else {
+            return cosmic::widget::context_drawer_disabled();
+        };
+
+        match context {
             Context::ShowInputSourcesContext => {
                 let search = widget::search_input("", &self.input_source_search)
                     .on_input(Message::InputSourceSearch)
@@ -373,7 +378,7 @@ impl page::Page<crate::pages::Message> for Page {
                 crate::pages::Message::CloseContextDrawer,
             )
             .title(fl!("keyboard-numlock-boot", "set")),
-        })
+        }
     }
 
     fn on_enter(&mut self) -> Task<crate::pages::Message> {
