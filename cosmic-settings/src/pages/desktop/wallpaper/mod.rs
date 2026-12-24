@@ -1084,19 +1084,26 @@ impl Page {
                         _ => false,
                     };
                     if fix_active {
-                        let source = self.active_background().source.clone();
-                        self.selection.active = match source {
-                            Source::Path(ref path) if !path.is_dir() => self
-                                .selection
-                                .paths
-                                .iter()
-                                .find(|(_key, valid_path)| path == valid_path.as_path())
-                                .map(|(key, _)| Choice::Wallpaper(key))
-                                .unwrap_or_default(),
-                            Source::Path(_) => Choice::Slideshow,
+                        let entry = self.active_background().clone();
+                        match entry.source {
+                            Source::Path(ref path) if !path.is_dir() => {
+                                match self
+                                    .selection
+                                    .paths
+                                    .iter()
+                                    .find(|(_key, valid_path)| path == valid_path.as_path())
+                                    .map(|(key, _)| key)
+                                {
+                                    Some(key) => self.select_wallpaper(&entry, key, false),
+                                    None => self.selection.active = Choice::default(),
+                                }
+                            }
+                            Source::Path(_) => {
+                                self.select_wallpaper(&entry, DefaultKey::default(), true);
+                            }
                             Source::Color(ref color) => {
                                 self.selection.add_custom_color(color.clone());
-                                Choice::Color(color.clone())
+                                self.selection.active = Choice::Color(color.clone());
                             }
                         }
                     }
