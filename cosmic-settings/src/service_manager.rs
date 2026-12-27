@@ -35,7 +35,7 @@ pub trait ServiceManager {
 /// on containing structs. Methods on `ServiceManager` are accessible via `Deref`.
 ///
 /// The `Default` impl creates a manager for the `"bluetooth"` service, which is
-/// currently the only consumer.  If other services need this in the future the
+/// currently the only consumer. If other services need this in the future the
 /// default can be made configurable.
 pub struct ServiceManagerHandle(Box<dyn ServiceManager>);
 
@@ -288,7 +288,7 @@ impl ServiceManager for OpenRcServiceManager {
 ///
 /// Checks runtime directories (`/run/systemd/system`, `/run/openrc`) to determine
 /// which service manager is actively running, rather than relying on which binaries
-/// are installed.  This avoids false detections when multiple service managers are
+/// are installed. This avoids false detections when multiple service managers are
 /// installed but only one is actively managing services.
 pub fn detect_service_manager(
     service_name: impl Into<String>,
