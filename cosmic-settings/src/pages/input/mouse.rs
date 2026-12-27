@@ -85,6 +85,7 @@ fn mouse() -> Section<crate::pages::Message> {
                         })
                         .width(Length::Fill)
                         .breakpoints(&[50.0])
+                        .default(50.0)
                         .apply(widget::container)
                         .max_width(250);
 
@@ -150,6 +151,7 @@ fn scrolling() -> Section<crate::pages::Message> {
                             })
                             .width(Length::Fill)
                             .breakpoints(&[50.0])
+                            .default(50.0)
                             .apply(widget::container)
                             .max_width(250);
 

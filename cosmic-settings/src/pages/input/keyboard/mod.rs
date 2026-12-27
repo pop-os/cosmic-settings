@@ -892,6 +892,7 @@ fn keyboard_typing_assist() -> Section<crate::pages::Message> {
                             )
                             .width(Length::Fill)
                             .breakpoints(&[KB_REPEAT_DELAY_DEFAULT])
+                            .default(KB_REPEAT_DELAY_DEFAULT)
                             .step(50_u32)
                             .apply(widget::container)
                             .max_width(250);
@@ -916,6 +917,7 @@ fn keyboard_typing_assist() -> Section<crate::pages::Message> {
                             )
                             .width(Length::Fill)
                             .breakpoints(&[KB_REPEAT_RATE_DEFAULT])
+                            .default(KB_REPEAT_RATE_DEFAULT)
                             .step(5_u32)
                             .apply(widget::container)
                             .max_width(250);
