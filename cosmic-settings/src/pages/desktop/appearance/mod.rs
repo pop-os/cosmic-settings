@@ -1,39 +1,39 @@
 // Copyright 2023 System76 <info@system76.com>
 // SPDX-License-Identifier: GPL-3.0-only
 
+pub mod colors_and_style;
 pub mod commands;
+pub mod custom;
 pub mod drawer;
 pub mod font_config;
+pub mod frosted;
 pub mod icon_themes;
-pub mod mode_and_colors;
+pub mod mode_and_auto;
 pub mod style;
+pub mod theme_bundles;
 pub mod theme_manager;
+pub mod wallpaper;
 
-use std::sync::Arc;
-
-use cosmic::app::ContextDrawer;
+use cosmic::widget::ContextDrawer;
 //TODO: use embedded cosmic-files for portability
 use cosmic::config::CosmicTk;
 use cosmic::cosmic_config::{Config, ConfigSet, CosmicConfigEntry};
 use cosmic::cosmic_theme::palette::{FromColor, Hsv, Srgb};
-use cosmic::cosmic_theme::{CornerRadii, Density, Roundness, ThemeBuilder, ThemeMode};
+use cosmic::cosmic_theme::{Density, Roundness, ThemeBuilder, ThemeMode};
 #[cfg(feature = "xdg-portal")]
 use cosmic::dialog::file_chooser::{self, FileFilter};
 use cosmic::iced::Subscription;
-use cosmic::iced::core::{Alignment, Length};
 use cosmic::widget::color_picker::ColorPickerUpdate;
-use cosmic::widget::space::horizontal;
-use cosmic::widget::text_input::focus;
-use cosmic::widget::{button, container, row, settings, text};
-use cosmic::{Apply, Element, Task, task, widget};
+use cosmic::widget::segmented_button::Model;
+use cosmic::widget::{segmented_button, settings};
+use cosmic::{Apply, Element, Task, widget};
 #[cfg(feature = "wayland")]
 use cosmic_panel_config::CosmicPanelConfig;
 use cosmic_settings_page::{self as page, Section, section};
-use ron::ser::PrettyConfig;
 use slotmap::{Key, SlotMap};
 
 use crate::app;
-use crate::pages::desktop::appearance::font_config::FONT_SEARCH;
+use crate::pages::desktop::appearance::frosted::Frosted;
 
 #[derive(Clone, Copy, Debug)]
 pub enum ContextView {
@@ -41,11 +41,11 @@ pub enum ContextView {
     ApplicationBackground,
     ContainerBackground,
     ControlComponent,
-    FrostedGlass,
     #[cfg(feature = "cosmic-comp-config")]
     ShadowAndCorners,
+    CursorThemes,
     CustomAccent,
-    IconsAndToolkit,
+    IconThemes,
     InterfaceText,
     MonospaceFont,
     SystemFont,
@@ -55,15 +55,29 @@ pub enum ContextView {
 pub struct Page {
     entity: page::Entity,
     on_enter_handle: Option<cosmic::iced::task::Handle>,
-    can_reset: bool,
     context_view: Option<ContextView>,
     drawer: drawer::Content,
-    roundness: Roundness,
     density: Density,
+    mode_model: segmented_button::SingleSelectModel,
+
+    frosted_mode: Frosted,
+    frosted: u8,
+    glass: f32,
+    frosted_system_interface: bool,
+    frosted_windows: bool,
+    frosted_panel: bool,
+    frosted_applets: bool,
 
     theme_manager: theme_manager::Manager,
 
+    decks: Vec<theme_bundles::Deck>,
+    activating: Option<String>,
+
+    import: Option<theme_bundles::Import>,
+    rename: Option<theme_bundles::Rename>,
+
     tk_config: Option<Config>,
+    apply_theme_global: bool,
     day_time: bool,
 }
 
@@ -77,53 +91,77 @@ impl From<theme_manager::Manager> for Page {
     fn from(theme_manager: theme_manager::Manager) -> Self {
         let tk_config = CosmicTk::config().ok();
         let theme_mode = theme_manager.mode();
-        let theme_builder = theme_manager.builder().clone();
 
+        let frosted = theme_manager.theme().frosted as u8;
+        let glass = theme_manager.theme().alpha_map.guess_offset();
+        let frosted_mode = frosted_mode_of(frosted, glass);
+        let is_dark = theme_mode.is_dark;
         Self {
             entity: page::Entity::null(),
             on_enter_handle: None,
-            can_reset: if theme_mode.is_dark {
-                theme_builder == ThemeBuilder::dark()
-            } else {
-                theme_builder == ThemeBuilder::light()
-            },
             context_view: None,
             drawer: drawer::Content::from(&theme_manager),
-            roundness: theme_builder.corner_radii.into(),
+            frosted_mode,
             density: cosmic::config::interface_density(),
+            mode_model: Model::builder()
+                .insert(|mut b| {
+                    b = b.text(fl!("dark")).data(true);
+                    if is_dark { b.activate() } else { b }
+                })
+                .insert(|mut b| {
+                    b = b.text(fl!("light")).data(false);
+                    if is_dark { b } else { b.activate() }
+                })
+                .build(),
+
+            frosted,
+            glass,
+            frosted_system_interface: theme_manager.theme().frosted_system_interface,
+            frosted_windows: theme_manager.theme().frosted_windows,
+            frosted_panel: theme_manager.theme().frosted_panel,
+            frosted_applets: theme_manager.theme().frosted_applets,
+
             theme_manager,
+            decks: Vec::new(),
+            activating: None,
+            import: None,
+            rename: None,
             tk_config,
+            apply_theme_global: cosmic::config::apply_theme_global(),
             day_time: true,
         }
     }
 }
 
-#[cfg(feature = "xdg-portal")]
-#[derive(Clone)]
-pub struct SaveResponse(pub Arc<file_chooser::save::Response>);
-
-#[cfg(feature = "xdg-portal")]
-impl std::fmt::Debug for SaveResponse {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("SaveResponse")
-    }
-}
-
-#[cfg(feature = "xdg-portal")]
-#[derive(Clone)]
-pub struct OpenResponse(pub Arc<file_chooser::open::FileResponse>);
-
-#[cfg(feature = "xdg-portal")]
-impl std::fmt::Debug for OpenResponse {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("OpenResponse")
-    }
-}
-
 #[derive(Debug, Clone)]
 pub enum Message {
+    ActivateBundle(String),
     Autoswitch(bool),
-    DarkMode(bool),
+    BundleActivated(String, Result<(), String>),
+    BundleDeleted(String, Result<(), String>),
+    BundleImport,
+    BundleImported(Result<String, String>),
+    Open(cosmic_theme_bundle_config::Mode),
+    ExportTheme,
+    ExportThemeFile(Option<std::path::PathBuf>),
+    Exported(Result<String, String>),
+    ImportCancel,
+    ImportChooseFile,
+    ImportConfirm,
+    ImportFileChosen(Option<std::path::PathBuf>),
+    ImportNameChanged(String),
+    SaveAs,
+    SaveAsCancel,
+    SaveAsConfirm,
+    SaveAsNameChanged(String),
+    SavedAs(Result<String, String>),
+    BundleWallpaper(
+        Vec<(cosmic_theme_bundle_config::Mode, String)>,
+        Option<cosmic::widget::image::Handle>,
+    ),
+    BundlesLoaded(Vec<theme_bundles::Deck>),
+    DarkMode(segmented_button::Entity),
+    DeleteBundle(String),
     Density(Density),
     ThemeModeUpdate(ThemeMode),
 
@@ -133,30 +171,21 @@ pub enum Message {
     DrawerCorners(drawer::CornerMessage),
     DrawerFont(drawer::FontMessage),
     DrawerIcon(drawer::IconMessage),
-
-    #[cfg(feature = "xdg-portal")]
-    ExportError,
-    #[cfg(feature = "xdg-portal")]
-    ExportFile(SaveResponse),
-    #[cfg(feature = "xdg-portal")]
-    ExportSuccess,
+    CursorTheme(usize),
+    ApplyThemeGlobal(bool),
 
     FocusFontInput,
     GapSize(u32),
-    #[cfg(feature = "xdg-portal")]
-    ImportError,
-    #[cfg(feature = "xdg-portal")]
-    ImportFile(OpenResponse),
-    #[cfg(feature = "xdg-portal")]
-    ImportSuccess(Box<ThemeBuilder>),
     Left,
     PaletteAccent(cosmic::iced::Color),
     Reset,
+    RenameBundle(String, String),
+    RenameCancel,
+    RenameConfirm,
+    RenameNameChanged(String),
+    Renamed(Result<String, String>),
     Roundness(Roundness),
-    #[cfg(feature = "xdg-portal")]
-    StartExport,
-    #[cfg(feature = "xdg-portal")]
-    StartImport,
+    Frosted(frosted::Frosted),
     UseDefaultWindowHint(bool),
     WindowHintSize(u32),
     Daytime(bool),
@@ -166,6 +195,7 @@ pub enum Message {
     FrostedApplets(bool),
     FrostedSystemInterface(bool),
     FrostedWindows(bool),
+    WallpaperPage,
 }
 
 impl From<Message> for crate::app::Message {
@@ -187,14 +217,244 @@ impl Page {
         let mut theme_staged: Option<theme_manager::ThemeStaged> = None;
 
         match message {
+            Message::ActivateBundle(slug) => {
+                if self.activating.is_some() {
+                    return Task::none();
+                }
+                self.activating = Some(slug.clone());
+                tasks.push(cosmic::task::future(async move {
+                    let result = theme_bundles::activate(&slug);
+                    Message::BundleActivated(slug, result)
+                }));
+            }
+
+            Message::BundleActivated(slug, result) => {
+                self.activating = None;
+                match result {
+                    Ok(()) => {
+                        tasks.push(self.reload_theme());
+                        tasks.push(cosmic::task::future(async {
+                            Message::BundlesLoaded(theme_bundles::load())
+                        }));
+                    }
+                    Err(error) => {
+                        tracing::error!(%slug, ?error, "failed to activate theme bundle");
+                    }
+                }
+            }
+
+            Message::BundlesLoaded(decks) => {
+                for (slugs, path) in theme_bundles::wallpapers(&decks) {
+                    tasks.push(cosmic::task::future(async move {
+                        let handle = theme_bundles::wallpaper_handle(path).await;
+                        Message::BundleWallpaper(slugs, handle)
+                    }));
+                }
+                self.decks = decks;
+            }
+
+            Message::BundleWallpaper(slugs, handle) => {
+                if let Some(handle) = handle {
+                    theme_bundles::wallpaper_loaded(&mut self.decks, &slugs, handle);
+                }
+            }
+
+            Message::DeleteBundle(slug) => {
+                tasks.push(cosmic::task::future(async move {
+                    let result = theme_bundles::delete(&slug);
+                    Message::BundleDeleted(slug, result)
+                }));
+            }
+
+            Message::BundleDeleted(slug, result) => {
+                match result {
+                    Ok(()) => tasks.push(self.reload_theme()),
+                    Err(error) => tracing::error!(%slug, ?error, "failed to remove theme bundle"),
+                }
+                tasks.push(cosmic::task::future(async {
+                    Message::BundlesLoaded(theme_bundles::load())
+                }));
+            }
+
+            Message::BundleImport => {
+                self.rename = None;
+                self.import = Some(theme_bundles::Import::default());
+            }
+
+            Message::Open(_) => {}
+
+            Message::ExportTheme | Message::ExportThemeFile(_) | Message::Exported(_) => {}
+
+            Message::SaveAs
+            | Message::SaveAsCancel
+            | Message::SaveAsConfirm
+            | Message::SaveAsNameChanged(_)
+            | Message::SavedAs(_)
+            | Message::DrawerFont(_)
+            | Message::DrawerIcon(_)
+            | Message::CursorTheme(_)
+            | Message::FocusFontInput
+            | Message::Roundness(_) => {}
+
+            Message::RenameBundle(slug, name) => {
+                self.import = None;
+                self.rename = Some(theme_bundles::Rename {
+                    slug,
+                    name: theme_bundles::limit_theme_name(name),
+                });
+                tasks.push(theme_bundles::focus_input(
+                    theme_bundles::RENAME_INPUT.clone(),
+                    true,
+                ));
+            }
+
+            Message::RenameNameChanged(name) => {
+                if let Some(rename) = self.rename.as_mut() {
+                    rename.name = theme_bundles::limit_theme_name(name);
+                }
+            }
+
+            Message::RenameCancel => self.rename = None,
+
+            Message::RenameConfirm => {
+                let chosen = self.rename.as_ref().and_then(|rename| {
+                    let name = theme_bundles::limit_theme_name(rename.name.trim().to_owned());
+                    (!name.is_empty()).then(|| (rename.slug.clone(), name))
+                });
+                if let Some((slug, name)) = chosen {
+                    self.rename = None;
+                    tasks.push(cosmic::task::future(async move {
+                        Message::Renamed(theme_bundles::rename(&slug, &name))
+                    }));
+                }
+            }
+
+            Message::Renamed(result) => match result {
+                Ok(_) => {
+                    tasks.push(cosmic::task::future(async {
+                        Message::BundlesLoaded(theme_bundles::load())
+                    }));
+                }
+                Err(error) => tracing::error!(?error, "failed to rename theme bundle"),
+            },
+
+            Message::ImportNameChanged(name) => {
+                if let Some(import) = self.import.as_mut() {
+                    import.name = theme_bundles::limit_theme_name(name);
+                }
+            }
+
+            Message::ImportChooseFile => {
+                #[cfg(feature = "xdg-portal")]
+                tasks.push(cosmic::task::future(async {
+                    let description = format!(
+                        "{} / {}",
+                        fl!("theme-bundles-archive"),
+                        fl!("theme-bundles-theme-file")
+                    );
+                    let chosen = file_chooser::open::Dialog::new()
+                        .modal(true)
+                        .filter(FileFilter::new(&description).glob("*.zip").glob("*.ron"))
+                        .open_file()
+                        .await;
+
+                    match chosen {
+                        Ok(file) => {
+                            let url = file.url();
+                            let path_res = (url.scheme() == "file")
+                                .then(|| url.to_file_path().ok())
+                                .flatten();
+                            Message::ImportFileChosen(path_res)
+                        }
+                        Err(why) => {
+                            tracing::error!(?why, "failed to select a theme file");
+                            Message::ImportFileChosen(None)
+                        }
+                    }
+                }));
+            }
+
+            Message::ImportFileChosen(path) => {
+                if let (Some(path), Some(import)) = (path, self.import.as_mut()) {
+                    if import.name.is_empty() {
+                        let is_ron = path
+                            .extension()
+                            .and_then(|extension| extension.to_str())
+                            .is_some_and(|extension| extension.eq_ignore_ascii_case("ron"));
+                        if is_ron {
+                            if let Some(name) = path
+                                .file_stem()
+                                .and_then(|name| name.to_str())
+                                .filter(|name| !name.is_empty())
+                            {
+                                import.name = theme_bundles::limit_theme_name(name.to_owned());
+                            }
+                        } else if let Ok(name) =
+                            cosmic_theme_bundle_config::transfer::archive_name(&path)
+                        {
+                            import.name = theme_bundles::limit_theme_name(name);
+                        }
+                    }
+                    import.path = Some(path);
+                }
+            }
+
+            Message::ImportConfirm => {
+                let chosen = self.import.as_ref().and_then(|import| {
+                    let path = import.path.clone()?;
+                    let name = theme_bundles::limit_theme_name(import.name.trim().to_owned());
+                    Some((path, name))
+                });
+                if let Some((path, name)) = chosen {
+                    self.import = None;
+                    tasks.push(cosmic::task::future(async move {
+                        let is_ron = path
+                            .extension()
+                            .and_then(|extension| extension.to_str())
+                            .is_some_and(|extension| extension.eq_ignore_ascii_case("ron"));
+                        let name = (!name.is_empty()).then_some(name.as_str());
+                        let result = if is_ron {
+                            theme_bundles::import_theme(&path, name)
+                        } else if path
+                            .extension()
+                            .and_then(|extension| extension.to_str())
+                            .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"))
+                        {
+                            theme_bundles::import_archive(&path, name)
+                        } else {
+                            Err("select a .zip bundle or .ron theme file".to_owned())
+                        };
+                        Message::BundleImported(result)
+                    }));
+                }
+            }
+
+            Message::ImportCancel => self.import = None,
+
+            Message::BundleImported(result) => match result {
+                Ok(_) => {
+                    tasks.push(cosmic::task::future(async {
+                        Message::BundlesLoaded(theme_bundles::load())
+                    }));
+                }
+                Err(error) => tracing::error!(?error, "failed to read a theme bundle archive"),
+            },
+
             Message::Autoswitch(enabled) => self.theme_manager.auto_switch(enabled),
 
             Message::DarkMode(enabled) => {
+                self.mode_model.activate(enabled);
+                let enabled = self.mode_model.active_data().copied().unwrap_or_default();
                 if let Err(err) = self.theme_manager.dark_mode(enabled) {
                     tracing::error!(?err, "Error setting dark mode");
                 }
 
+                tasks.push(cosmic::task::future(async {
+                    Message::BundlesLoaded(theme_bundles::load())
+                }));
+
                 self.drawer.reset(&self.theme_manager);
+                self.drawer.sync_fonts(&self.theme_manager);
                 theme_staged = Some(theme_manager::ThemeStaged::Current);
             }
 
@@ -206,11 +466,24 @@ impl Page {
                 tasks.push(cosmic::task::message(
                     crate::app::Message::OpenContextDrawer(self.entity),
                 ));
-                tasks.push(self.drawer.on_open(&context_view));
+                tasks.push(self.drawer.on_open(
+                    &context_view,
+                    &self.theme_manager,
+                    crate::pages::Message::Appearance,
+                ));
             }
 
-            Message::DrawerFont(message) => {
-                tasks.push(self.drawer.update_font(message, self.context_view.as_ref()));
+            Message::ApplyThemeGlobal(enabled) => {
+                if let Some(config) = self.tk_config.as_ref() {
+                    if let Err(error) = config.set("apply_theme_global", enabled) {
+                        tracing::error!(?error, "failed to set GNOME theme export");
+                    }
+                    self.apply_theme_global = enabled;
+                } else {
+                    tracing::error!(
+                        "failed to apply theme to GNOME apps because the CosmicTk config is missing"
+                    );
+                }
             }
 
             Message::DrawerColor(u) => {
@@ -220,12 +493,6 @@ impl Page {
                     theme_staged = self
                         .theme_manager
                         .set_color(self.drawer.current_color(context_view), context_view);
-                }
-            }
-
-            Message::DrawerIcon(message) => {
-                if let Some(context_view) = self.context_view.as_ref() {
-                    tasks.push(self.drawer.update_icon(message, context_view));
                 }
             }
 
@@ -239,21 +506,12 @@ impl Page {
             Message::WindowHintSize(active_hint) => {
                 self.theme_manager.set_active_hint(active_hint);
             }
+
+            Message::Frosted(f) => {
+                tasks.push(self.update_frosted_mode(f));
+            }
             Message::GapSize(gap) => {
                 self.theme_manager.set_gap_size(gap);
-            }
-
-            Message::Roundness(r) => {
-                self.roundness = r;
-
-                let radii = self.roundness.into();
-                theme_staged = self.theme_manager.set_corner_radii(radii);
-
-                #[cfg(feature = "wayland")]
-                tokio::task::spawn(async move {
-                    Self::update_dock_padding(r);
-                    Self::update_panel_radii(r);
-                });
             }
 
             Message::Density(density) => {
@@ -289,7 +547,6 @@ impl Page {
                     ThemeBuilder::light()
                 };
 
-                self.roundness = builder.corner_radii.into();
                 self.density = Density::Standard;
 
                 self.theme_manager.set_active_hint(builder.active_hint);
@@ -305,166 +562,17 @@ impl Page {
                     _ = config.set("header_size", Density::Standard);
                 }
 
-                let r = self.roundness;
                 self.drawer.reset(&self.theme_manager);
+                self.drawer.sync_fonts(&self.theme_manager);
 
                 tasks.push(cosmic::task::future(async move {
                     #[cfg(feature = "wayland")]
                     {
-                        Self::update_panel_radii(r);
                         Self::update_panel_spacing(Density::Standard);
                     }
 
                     app::Message::SetTheme(cosmic::theme::system_preference())
                 }));
-            }
-
-            #[cfg(feature = "xdg-portal")]
-            Message::StartImport => {
-                tasks.push(cosmic::task::future(async move {
-                    let res = file_chooser::open::Dialog::new()
-                        .modal(true)
-                        .filter(FileFilter::glob(FileFilter::new("ron"), "*.ron"))
-                        .open_file()
-                        .await;
-
-                    match res {
-                        Ok(f) => Message::ImportFile(OpenResponse(Arc::new(f))),
-                        Err(why) => {
-                            tracing::error!(
-                                ?why,
-                                "failed to select a file for importing a custom theme."
-                            );
-                            Message::ImportError
-                        }
-                    }
-                }));
-            }
-
-            #[cfg(feature = "xdg-portal")]
-            Message::StartExport => {
-                let is_dark = self.theme_manager.mode().is_dark;
-                let name = format!("{}.ron", if is_dark { fl!("dark") } else { fl!("light") });
-
-                tasks.push(cosmic::task::future(async move {
-                    let res = file_chooser::save::Dialog::new()
-                        .modal(true)
-                        .file_name(name)
-                        .save_file()
-                        .await;
-
-                    if let Ok(f) = res {
-                        Message::ExportFile(SaveResponse(Arc::new(f)))
-                    } else {
-                        // TODO Error toast?
-                        tracing::error!("failed to select a file for importing a custom theme.");
-                        Message::ExportError
-                    }
-                }));
-
-                return cosmic::Task::batch(tasks);
-            }
-
-            #[cfg(feature = "xdg-portal")]
-            Message::ImportFile(f) => {
-                let path_res =
-                    f.0.0
-                        .uris()
-                        .first()
-                        .filter(|f| f.scheme() == "file")
-                        .and_then(|f| f.to_file_path().ok());
-
-                let Some(path) = path_res else {
-                    return Task::none();
-                };
-
-                tasks.push(cosmic::task::future(async move {
-                    let res = tokio::fs::read_to_string(path).await;
-                    if let Some(b) = res.ok().and_then(|s| ron::de::from_str(&s).ok()) {
-                        Message::ImportSuccess(Box::new(b))
-                    } else {
-                        // TODO Error toast?
-                        tracing::error!("failed to import a file for a custom theme.");
-                        Message::ImportError
-                    }
-                }));
-            }
-
-            #[cfg(feature = "xdg-portal")]
-            Message::ExportFile(f) => {
-                let path_res =
-                    f.0.0
-                        .uris()
-                        .first()
-                        .filter(|f| f.scheme() == "file")
-                        .and_then(|f| f.to_file_path().ok());
-
-                let Some(path) = path_res else {
-                    return Task::none();
-                };
-
-                let theme_builder = self.theme_manager.builder().clone();
-
-                tasks.push(cosmic::task::future(async move {
-                    let Ok(builder) =
-                        ron::ser::to_string_pretty(&theme_builder, PrettyConfig::default())
-                    else {
-                        return crate::app::Message::None;
-                    };
-
-                    match tokio::fs::write(path, builder).await {
-                        Ok(_) => Message::ExportSuccess,
-                        Err(_why) => {
-                            // TODO Error toast?
-                            tracing::error!(
-                                "failed to select a file for importing a custom theme."
-                            );
-                            Message::ExportError
-                        }
-                    }
-                    .into()
-                }));
-
-                return cosmic::Task::batch(tasks);
-            }
-
-            // TODO: error message toast?
-            #[cfg(feature = "xdg-portal")]
-            Message::ExportError | Message::ImportError => return Task::none(),
-
-            #[cfg(feature = "xdg-portal")]
-            Message::ExportSuccess => {
-                tracing::trace!("Export successful");
-                return Task::none();
-            }
-
-            #[cfg(feature = "xdg-portal")]
-            Message::ImportSuccess(builder) => {
-                tracing::trace!("Import successful");
-                let new_is_dark = builder.palette.is_dark();
-                if new_is_dark != self.theme_manager.mode().is_dark
-                    && let Err(err) = self.theme_manager.dark_mode(new_is_dark)
-                {
-                    tracing::error!(?err, "Error setting dark mode");
-                }
-
-                self.roundness = builder.corner_radii.into();
-                self.density = Density::Standard;
-
-                self.theme_manager
-                    .selected_customizer_mut()
-                    .set_builder(*builder.clone())
-                    .set_theme(builder.build())
-                    .apply_builder()
-                    .apply_theme();
-
-                self.drawer.reset(&self.theme_manager);
-
-                self.can_reset = self.can_reset();
-
-                return cosmic::task::future(async move {
-                    app::Message::SetTheme(cosmic::theme::system_preference())
-                });
             }
 
             Message::UseDefaultWindowHint(v) => {
@@ -508,36 +616,32 @@ impl Page {
             Message::ThemeModeUpdate(mode) => {
                 let was_dark = self.theme_manager.mode().is_dark;
                 let was_auto = self.theme_manager.mode().auto_switch;
+                let is_dark = mode.is_dark;
 
                 self.theme_manager.sync_mode(mode);
+                let mut active_id = None;
+                for id in self.mode_model.iter() {
+                    if self.mode_model.data::<bool>(id) == Some(&is_dark) {
+                        active_id = Some(id);
+                        break;
+                    }
+                }
+                if let Some(id) = active_id {
+                    self.mode_model.activate(id);
+                }
 
                 // If auto-switch flipped while the page is open, keep the UI in sync.
                 if was_dark != self.theme_manager.mode().is_dark
                     || was_auto != self.theme_manager.mode().auto_switch
                 {
                     self.drawer.reset(&self.theme_manager);
-                }
-            }
-
-            Message::FocusFontInput => {
-                // retry until the widget is in the tree and focused or the dialog is removed.
-                if matches!(
-                    self.context_view,
-                    Some(ContextView::SystemFont | ContextView::MonospaceFont)
-                ) {
-                    return cosmic::iced::runtime::task::widget(
-                        cosmic::iced::core::widget::operation::focusable::find_focused(),
-                    )
-                    .collect()
-                    .then(|id| {
-                        if id.first().is_some_and(|id| *id == FONT_SEARCH.clone()) {
-                            Task::none()
-                        } else {
-                            focus(FONT_SEARCH.clone()).chain(task::message(Message::FocusFontInput))
-                        }
+                    self.drawer.sync_fonts(&self.theme_manager);
+                    return cosmic::task::future(async {
+                        Message::BundlesLoaded(theme_bundles::load())
                     });
                 }
             }
+
             Message::Blur(b) => {
                 let Ok(blur_strength) = b.try_into() else {
                     tracing::error!("Invalid blur strength: {b}");
@@ -548,7 +652,7 @@ impl Page {
                     theme_manager::ThemeStaged::Current
                 });
 
-                tasks.push(self.drawer.update_blur(blur_strength as u8));
+                self.update_blur(blur_strength as u8);
             }
             Message::Glass(glass) => {
                 let mut alpha_map = cosmic::cosmic_theme::AlphaMap::default();
@@ -568,36 +672,38 @@ impl Page {
                     theme_manager::ThemeStaged::Current
                 });
 
-                tasks.push(self.drawer.update_glass(glass));
+                self.update_glass(glass);
             }
             Message::FrostedSystemInterface(v) => {
                 theme_staged = self.theme_manager.set_frosted_system_interface(v).map(|_| {
                     self.drawer.reset(&self.theme_manager);
                     theme_manager::ThemeStaged::Current
                 });
-                tasks.push(self.drawer.update_frosted_system_interface(v));
+                self.update_frosted_system_interface(v);
             }
             Message::FrostedWindows(v) => {
                 theme_staged = self.theme_manager.set_frosted_windows(v).map(|_| {
                     self.drawer.reset(&self.theme_manager);
                     theme_manager::ThemeStaged::Current
                 });
-                tasks.push(self.drawer.update_frosted_windows(v));
+                self.update_frosted_windows(v);
             }
             Message::FrostedPanel(v) => {
                 theme_staged = self.theme_manager.set_frosted_panel(v).map(|_| {
                     self.drawer.reset(&self.theme_manager);
                     theme_manager::ThemeStaged::Current
                 });
-                tasks.push(self.drawer.update_frosted_panel(v));
+                self.update_frosted_panel(v);
             }
             Message::FrostedApplets(v) => {
                 theme_staged = self.theme_manager.set_frosted_applets(v).map(|_| {
                     self.drawer.reset(&self.theme_manager);
                     theme_manager::ThemeStaged::Current
                 });
-                tasks.push(self.drawer.update_frosted_applets(v));
+                self.update_frosted_applets(v);
             }
+
+            Message::WallpaperPage => {}
         }
 
         let mut tasks = cosmic::Task::batch(tasks);
@@ -605,8 +711,6 @@ impl Page {
         if let Some(stage) = theme_staged {
             tasks = tasks.chain(self.theme_manager.build_theme(stage))
         }
-
-        self.can_reset = self.can_reset();
 
         tasks
     }
@@ -617,46 +721,6 @@ impl Page {
         let helper = CosmicPanelConfig::cosmic_config(name).ok()?;
         let config = CosmicPanelConfig::get_entry(&helper).ok()?;
         (config.name == name).then_some((helper, config))
-    }
-
-    #[cfg(feature = "wayland")]
-    pub fn update_panel_radii(roundness: Roundness) {
-        let corner_radii: CornerRadii = roundness.into();
-        let radius = corner_radii.radius_xl[0] as u32;
-
-        for name in ["Panel", "Dock"] {
-            let Some((helper, mut config)) = Self::load_panel_config(name) else {
-                continue;
-            };
-
-            let new_radius = if config.anchor_gap {
-                radius
-            } else if !config.expand_to_edges {
-                radius.min(12)
-            } else {
-                0
-            };
-
-            if let Err(why) = config.set_border_radius(&helper, new_radius) {
-                tracing::error!(?why, "Error updating {name} corner radii");
-            }
-        }
-    }
-
-    #[cfg(feature = "wayland")]
-    pub fn update_dock_padding(roundness: Roundness) {
-        let Some((helper, mut config)) = Self::load_panel_config("Dock") else {
-            return;
-        };
-
-        let padding = match roundness {
-            Roundness::Round | Roundness::SlightlyRound => 4,
-            Roundness::Square => 0,
-        };
-
-        if let Err(why) = config.set_padding(&helper, padding) {
-            tracing::error!(?why, "Error updating dock padding");
-        }
     }
 
     #[cfg(feature = "wayland")]
@@ -674,12 +738,78 @@ impl Page {
         }
     }
 
-    fn can_reset(&self) -> bool {
-        if self.theme_manager.mode().is_dark {
-            *self.theme_manager.builder() != ThemeBuilder::dark()
-        } else {
-            *self.theme_manager.builder() != ThemeBuilder::light()
+    pub fn update_frosted_system_interface(&mut self, v: bool) {
+        self.frosted_system_interface = v;
+    }
+
+    pub fn update_frosted_windows(&mut self, v: bool) {
+        self.frosted_windows = v;
+    }
+
+    pub fn update_frosted_panel(&mut self, v: bool) {
+        self.frosted_panel = v;
+    }
+
+    pub fn update_frosted_applets(&mut self, v: bool) {
+        self.frosted_applets = v;
+    }
+
+    pub fn update_blur(&mut self, v: u8) {
+        self.frosted = v;
+    }
+
+    pub fn update_glass(&mut self, v: f32) {
+        self.glass = v;
+    }
+
+    pub fn update_frosted_mode(&mut self, f: Frosted) -> Task<app::Message> {
+        self.frosted_mode = f;
+        match f {
+            Frosted::Frosted => Task::batch(vec![
+                self.update(Message::Blur(6)),
+                self.update(Message::Glass(0.5)),
+            ]),
+
+            Frosted::Glassy => Task::batch(vec![
+                self.update(Message::Blur(5)),
+                self.update(Message::Glass(3. / 14.)),
+            ]),
+
+            _ => Task::none(),
         }
+    }
+
+    fn refresh_theme(&mut self) {
+        let manager = theme_manager::Manager::default();
+
+        self.frosted = manager.theme().frosted as u8;
+        self.glass = manager.theme().alpha_map.guess_offset();
+        self.frosted_mode = frosted_mode_of(self.frosted, self.glass);
+        self.frosted_system_interface = manager.theme().frosted_system_interface;
+        self.frosted_windows = manager.theme().frosted_windows;
+        self.frosted_panel = manager.theme().frosted_panel;
+        self.frosted_applets = manager.theme().frosted_applets;
+        self.density = cosmic::config::interface_density();
+
+        self.theme_manager = manager;
+        self.drawer.reset(&self.theme_manager);
+        self.drawer.sync_fonts(&self.theme_manager);
+    }
+
+    fn reload_theme(&mut self) -> Task<app::Message> {
+        self.refresh_theme();
+
+        cosmic::task::future(async { app::Message::SetTheme(cosmic::theme::system_preference()) })
+    }
+}
+
+fn frosted_mode_of(frosted: u8, glass: f32) -> Frosted {
+    if frosted == 6 && (glass - 0.5).abs() < 0.1 {
+        Frosted::Frosted
+    } else if frosted == 5 && (glass - (3. / 14.)).abs() < 0.1 {
+        Frosted::Glassy
+    } else {
+        Frosted::Custom
     }
 }
 
@@ -688,33 +818,34 @@ impl page::Page<crate::pages::Message> for Page {
         self.entity = entity;
     }
 
+    fn dialog(&self) -> Option<Element<'_, crate::pages::Message>> {
+        if let Some(rename) = self.rename.as_ref() {
+            return Some(
+                theme_bundles::rename_dialog(rename).map(crate::pages::Message::Appearance),
+            );
+        }
+        self.import.as_ref().map(|import| {
+            theme_bundles::import_dialog(import).map(crate::pages::Message::Appearance)
+        })
+    }
+
     fn content(
         &self,
         sections: &mut SlotMap<section::Entity, Section<crate::pages::Message>>,
     ) -> Option<page::Content> {
         Some(vec![
-            sections.insert(mode_and_colors::section()),
-            sections.insert(style::section()),
+            sections.insert(mode_and_auto::section()),
+            sections.insert(theme_bundles::section(
+                cosmic_theme_bundle_config::Mode::Dark,
+            )),
+            sections.insert(theme_bundles::section(
+                cosmic_theme_bundle_config::Mode::Light,
+            )),
             sections.insert(interface_density()),
+            sections.insert(frosted::section()),
             sections.insert(window_management()),
-            sections.insert(experimental()),
-            sections.insert(reset_button()),
+            sections.insert(toolkit_theming()),
         ])
-    }
-
-    #[cfg(feature = "xdg-portal")]
-    fn header_view(&self) -> Option<Element<'_, crate::pages::Message>> {
-        let content = row::with_capacity(2)
-            .spacing(self.theme_manager.builder().spacing.space_xxs)
-            .push(button::standard(fl!("import")).on_press(Message::StartImport))
-            .push(button::standard(fl!("export")).on_press(Message::StartExport))
-            .apply(container)
-            .width(Length::Fill)
-            .align_x(Alignment::End)
-            .apply(Element::from)
-            .map(crate::pages::Message::Appearance);
-
-        Some(content)
     }
 
     fn info(&self) -> page::Info {
@@ -727,12 +858,12 @@ impl page::Page<crate::pages::Message> for Page {
         let (task, handle) = cosmic::task::batch(vec![
             // Load icon themes
             // cosmic::task::future(icon_themes::fetch()).map(crate::pages::Message::Appearance),
-            // Load font families
-            cosmic::task::future(async move {
-                let (interface, mono) = font_config::load_font_families();
-                Message::DrawerFont(drawer::FontMessage::FontLoaded(interface, mono))
-            })
-            .map(crate::pages::Message::Appearance),
+            cosmic::task::future(async { Message::BundlesLoaded(theme_bundles::load()) })
+                .map(crate::pages::Message::Appearance),
+            {
+                self.refresh_theme();
+                cosmic::task::none()
+            },
         ])
         .abortable();
 
@@ -764,8 +895,9 @@ impl page::Page<crate::pages::Message> for Page {
             })
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
-        self.drawer.context_drawer(self.context_view)
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
+        self.drawer
+            .context_drawer(self.context_view, crate::pages::Message::Appearance)
     }
 }
 
@@ -809,6 +941,7 @@ pub fn window_management() -> Section<crate::pages::Message> {
     crate::slab!(descriptions {
         active_hint = fl!("window-management-appearance", "active-hint");
         gaps = fl!("window-management-appearance", "gaps");
+        shadow_and_corners_txt = fl!("shadow-and-corners");
     });
 
     Section::default()
@@ -817,7 +950,7 @@ pub fn window_management() -> Section<crate::pages::Message> {
         .view::<Page>(move |_binder, page, section| {
             let descriptions = &section.descriptions;
 
-            settings::section()
+            let mut section = settings::section()
                 .title(&section.title)
                 .add(settings::item::builder(&descriptions[active_hint]).control(
                     widget::spin_button(
@@ -840,48 +973,7 @@ pub fn window_management() -> Section<crate::pages::Message> {
                         500,
                         Message::GapSize,
                     )),
-                )
-                .apply(Element::from)
-                .map(crate::pages::Message::Appearance)
-        })
-}
-
-pub fn experimental() -> Section<crate::pages::Message> {
-    crate::slab!(descriptions {
-        interface_font_txt = fl!("interface-font");
-        monospace_font_txt = fl!("monospace-font");
-        icons_and_toolkit_txt = fl!("icons-and-toolkit");
-        shadow_and_corners_txt = fl!("shadow-and-corners");
-    });
-
-    Section::default()
-        .title(fl!("experimental-settings"))
-        .descriptions(descriptions)
-        .view::<Page>(move |_binder, page, section| {
-            let descriptions = &section.descriptions;
-
-            let system_font = crate::widget::go_next_with_item(
-                &descriptions[interface_font_txt],
-                text::body(page.drawer.current_font_family(&ContextView::SystemFont)),
-                Message::DrawerOpen(ContextView::SystemFont),
-            );
-
-            let mono_font = crate::widget::go_next_with_item(
-                &descriptions[monospace_font_txt],
-                text::body(page.drawer.current_font_family(&ContextView::MonospaceFont)),
-                Message::DrawerOpen(ContextView::MonospaceFont),
-            );
-
-            let icons_and_toolkit = crate::widget::go_next_item(
-                &descriptions[icons_and_toolkit_txt],
-                Message::DrawerOpen(ContextView::IconsAndToolkit),
-            );
-
-            let mut section = settings::section()
-                .title(&*section.title)
-                .add(system_font)
-                .add(mono_font)
-                .add(icons_and_toolkit);
+                );
 
             #[cfg(feature = "cosmic-comp-config")]
             {
@@ -897,24 +989,31 @@ pub fn experimental() -> Section<crate::pages::Message> {
         })
 }
 
-#[allow(clippy::too_many_lines)]
-pub fn reset_button() -> Section<crate::pages::Message> {
-    crate::slab!(descriptions {
-        reset_to_default = fl!("reset-to-default");
-    });
-
+pub fn toolkit_theming() -> Section<crate::pages::Message> {
     Section::default()
-        .descriptions(descriptions)
-        .view::<Page>(move |_binder, page, section| {
-            let descriptions = &section.descriptions;
-            if page.can_reset {
-                button::standard(&descriptions[reset_to_default])
-                    .on_press(Message::Reset)
-                    .into()
-            } else {
-                horizontal().width(1.).apply(Element::from)
-            }
-            .map(crate::pages::Message::Appearance)
+        .title(fl!("toolkit-theming"))
+        .view::<Page>(|_, page, section| {
+            settings::section()
+                .title(&section.title)
+                .add(
+                    settings::item::builder(fl!("enable-export"))
+                        .description(fl!("enable-export", "desc"))
+                        .toggler(page.apply_theme_global, |enabled| {
+                            Message::ApplyThemeGlobal(enabled)
+                        }),
+                )
+                .apply(Element::from)
+                .map(crate::pages::Message::Appearance)
         })
 }
-impl page::AutoBind<crate::pages::Message> for Page {}
+
+#[allow(clippy::too_many_lines)]
+impl page::AutoBind<crate::pages::Message> for Page {
+    fn sub_pages(
+        mut page: cosmic_settings_page::Insert<crate::pages::Message>,
+    ) -> cosmic_settings_page::Insert<crate::pages::Message> {
+        let _ = page.sub_page_with_id::<custom::Page>();
+
+        page
+    }
+}

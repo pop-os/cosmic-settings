@@ -1,7 +1,6 @@
-use cosmic::app::ContextDrawer;
 use cosmic::cosmic_config::CosmicConfigEntry;
 use cosmic::iced::{Alignment, Length};
-use cosmic::widget::{button, container, row};
+use cosmic::widget::{ContextDrawer, button, container, row};
 use cosmic::{Apply, Element, Task};
 use cosmic_panel_config::CosmicPanelConfig;
 use cosmic_settings_page::{self as page, Section, section};
@@ -93,17 +92,17 @@ impl page::Page<crate::pages::Message> for Page {
         Some(content)
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
-        Some(cosmic::app::context_drawer(
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
+        cosmic::widget::context_drawer(
             match self.inner.context {
                 Some(ContextDrawerVariant::AddApplet) => self
                     .inner
                     .add_applet_view(|msg| crate::pages::Message::DockApplet(Message(msg))),
 
-                None => return None,
+                None => cosmic::widget::space().into(),
             },
             crate::pages::Message::CloseContextDrawer,
-        ))
+        )
     }
 
     fn set_id(&mut self, entity: cosmic_settings_page::Entity) {

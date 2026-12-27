@@ -60,6 +60,23 @@ pub enum AppearanceCommands {
     },
 }
 
+#[cfg(feature = "page-input")]
+#[derive(Subcommand, Debug, Serialize, Deserialize, Clone)]
+pub enum KeyboardCommands {
+    /// Keyboard Shortcuts settings page
+    Shortcuts {
+        #[command(subcommand)]
+        command: Option<ShortcutsCommands>,
+    },
+}
+
+#[cfg(feature = "page-input")]
+#[derive(Subcommand, Debug, Serialize, Deserialize, Clone)]
+pub enum ShortcutsCommands {
+    /// Custom Shortcuts settings page
+    Custom,
+}
+
 #[derive(Subcommand, Debug, Serialize, Deserialize, Clone)]
 pub enum PageCommands {
     /// Accessibility settings page
@@ -106,7 +123,10 @@ pub enum PageCommands {
     Input,
     /// Keyboard settings page
     #[cfg(feature = "page-input")]
-    Keyboard,
+    Keyboard {
+        #[command(subcommand)]
+        command: Option<KeyboardCommands>,
+    },
     /// Legacy Applications settings page
     #[cfg(feature = "page-legacy-applications")]
     LegacyApplications,
@@ -116,6 +136,8 @@ pub enum PageCommands {
     /// Network settings page
     #[cfg(feature = "page-networking")]
     Network,
+    #[cfg(feature = "pop-os")]
+    OsUpdates,
     /// Panel settings page
     #[cfg(feature = "wayland")]
     Panel,
@@ -190,6 +212,7 @@ impl CosmicFlags for Args {
 /// Returns error if iced fails to run the application.
 pub fn main() -> color_eyre::Result<()> {
     color_eyre::install()?;
+    jxl_image_rs_integration::register_image_decoding_hook();
 
     if std::env::var("RUST_SPANTRACE").is_err() {
         unsafe { std::env::set_var("RUST_SPANTRACE", "0") };
@@ -199,7 +222,7 @@ pub fn main() -> color_eyre::Result<()> {
     init_localizer();
 
     #[cfg(feature = "gettext")]
-    {
+    unsafe {
         let _ = gettextrs::setlocale(gettextrs::LocaleCategory::LcAll, "");
     }
 

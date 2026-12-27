@@ -505,9 +505,9 @@ impl Page {
                             .into()
                     };
 
-                    let view_more: Option<Element<_>> = if (is_connected
+                    let view_more: Option<Element<_>> = if is_connected
                         || self.connection_editor_available
-                        || has_multiple_connection_profiles)
+                        || has_multiple_connection_profiles
                     {
                         let view_more_button =
                             widget::button::icon(widget::icon::from_name("view-more-symbolic"));

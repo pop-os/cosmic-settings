@@ -61,6 +61,10 @@ xdg-entry-mouse = Mouse
 xdg-entry-mouse-comment = Mouse speed, acceleration, and natural scrolling
 xdg-entry-mouse-keywords = COSMIC;Mouse;Acceleration;Scrolling;
 
+xdg-entry-drawing-tablet = Drawing tablet
+xdg-entry-drawing-tablet-comment = Display mapping
+xdg-entry-drawing-tablet-keywords = COSMIC;Tablet;Drawing;Sensitivity;
+
 xdg-entry-network = Network & Wireless
 xdg-entry-network-comment = Manage network connections
 xdg-entry-network-keywords = COSMIC;Network;Wireless;WiFi;VPN;
@@ -152,6 +156,7 @@ no-vpn = No VPN connections available.
 password = Password
 password-confirm = Confirm password
 qr-code-unavailable = QR code not available
+edit = Edit
 remove = Remove
 scan-to-connect-description = Scan the QR code to connect to this network.
 settings = Settings
@@ -280,6 +285,7 @@ accessibility = Accessibility
     .color-filters = Color filters
     .shake-cursor = Shake pointer to find it
     .shake-cursor-desc = Quickly shake the mouse to temporarily enlarge the pointer
+    .cursor-size = Pointer size
 
 hearing = Hearing
     .mono = Play stereo audio as mono
@@ -358,7 +364,11 @@ never = Never
 ## Desktop: Appearance
 
 appearance = Appearance
+    .title = Customize theme
+    .description = Wallpaper, colors, and the shape of the look on screen
 
+change-wallpaper = Change wallpaper
+no-wallpaper-selected = No wallpaper selected
 accent-color = Accent color
 app-background = Window background
 auto = Auto
@@ -371,10 +381,22 @@ export = Export
 hex = Hex
 import = Import
 light = Light
-mode-and-colors = Mode and colors
+mode = Mode
 recent-colors = Recent colors
 reset-to-default = Reset to default
 rgb = RGB
+theme-bundles-archive = Theme bundle
+theme-bundles-theme-file = Legacy theme file
+theme-bundles-dark = Dark theme
+theme-bundles-empty = No saved themes yet
+theme-bundles-import = Import theme
+theme-bundles-import-file = Select file
+theme-bundles-import-input-label = Theme name
+theme-bundles-import-title = Import theme
+theme-bundles-light = Light theme
+theme-bundles-rename-title = Rename theme
+theme-bundles-save-as = Save as...
+theme-bundles-save-as-title = Save theme as
 window-hint-accent = Active window hint color
 window-hint-accent-toggle = Use theme accent color as active window hint
 
@@ -414,6 +436,9 @@ style = Style
     .round = Round
     .slightly-round = Slightly round
     .square = Square
+    .frosty = Frosty
+    .glassy = Glassy
+    .custom = Custom
     .frosted-glass = Frosted glass
     .frosted-system-interface = System interface
     .frosted-system-interface-desc = Applies frosted glass to Launcher, application library, workspace overview, on-screen controls
@@ -437,10 +462,12 @@ window-management-appearance = Window management
     .active-hint = Active window hint size
     .gaps = Gaps around tiled windows
 
-### Experimental
+### Fonts and icons
 
-experimental-settings = Experimental settings
-icons-and-toolkit = Icons and toolkit theming
+font-and-icons = Font and icons
+icons-theme = Icons theme
+cursor-theme = Cursor theme
+toolkit-theming = Toolkit theming
 interface-font = System font
 monospace-font = Monospace font
 shadow-and-corners = Window shadow and corners
@@ -511,6 +538,9 @@ super-key = Super key action
     .workspaces = Open Workspaces
     .applications = Open Applications
     .none = None
+
+decoration-preference = Use system window headers when possible
+    .desc = Applications may use their own window headers in some cases
 
 edge-gravity = Floating windows gravitate to nearby edges
 
@@ -680,6 +710,14 @@ battery = Battery
 
 connected-devices = Connected devices
   .unknown = Unknown device
+
+power-button-led = Power button LED
+    .active-brightness = Active brightness
+    .off-brightness = Powered off brightness
+    .suspend-brightness = Suspended brightness
+    .suspend-mode = Suspended mode
+    .continuous = Continuous
+    .pulse = Pulse
 
 power-mode = Power mode
     .battery = Extended battery life
@@ -927,6 +965,10 @@ pinch-to-zoom = Pinch to zoom
 tap-to-click = Tap to click
     .desc = Enables single-finger tap for primary click, two-finger tap for secondary click, and three-finger tap for middle click
 
+tap-and-drag = Tap and drag
+
+drag-lock = Drag lock
+
 touchpad = Touchpad
     .acceleration = Enable touchpad acceleration
     .speed = Touchpad speed
@@ -947,6 +989,14 @@ switch-workspaces = Switch workspaces
 switch-between-windows = Switch between windows
 open-application-library = Open Application Library
 open-workspaces-view = Open Workspaces Overview
+
+## Input: Tablet
+
+drawing-tablet = Drawing tablet
+    .no-devices-detected = No drawing tablets or pen devices detected
+    .map-to-display = Map to display
+    .not-set = Not Set
+    .enabled = Enabled
 
 ## Time & language
 
@@ -1034,6 +1084,26 @@ legacy-app-global-shortcuts = Global shortcuts in X11 applications
     .all = All keys
     .mouse = Mouse button events in X11 applications
 
+legacy-app-input-emulation = Input emulation in X11 applications
+    .desc = Some X11 applications, like Steam Input or automation tools, emulate keyboard and mouse input. Emulated input can reach any window, so COSMIC asks before allowing it. Applications are identified by the name they report, which is not verified.
+    .allow-all = Allow all X11 applications without asking
+    .allow-all-desc = Applications you denied are still denied.
+    .apps = Application permissions
+    .apps-count = { $count ->
+        [0] None
+        [one] 1 application
+       *[other] { $count } applications
+    }
+    .remembered = Remembered applications
+    .remembered-desc = These answers are kept after you log out.
+    .empty = No remembered applications. Choose “Remember my choice” when an application asks, and it will appear here.
+    .allow = Allow
+    .deny = Deny
+    .remove = Forget
+    .session = This session
+    .session-desc = These answers last until you log out. The application will ask again next time.
+    .remember = Remember
+
 legacy-app-scaling = X11 window system application scaling
     .scaled-gaming = Optimize for gaming and full-screen apps
     .gaming-description = X11 applications may appear slightly larger/smaller compared to Wayland apps
@@ -1093,3 +1163,26 @@ full-name = Full name
 invalid-username = Invalid username
 password-mismatch = Password and confirmation must match
 save = Save
+
+## System: Updates
+
+frequency-daily = Daily
+frequency-weekly = Weekly
+frequency-monthly = Monthly
+time-am = AM
+time-friday = Friday
+time-hour = Hour
+time-minute = Minute
+time-monday = Monday
+time-pm = PM
+time-saturday = Saturday
+time-sunday = Sunday
+time-thursday = Thursday
+time-tuesday = Tuesday
+time-wednesday = Wednesday
+time-weekdays = Weekdays
+
+system-and-app-updates = System & application updates
+    .schedule = Automatic update schedule
+    .automatic-toggle = Enable automatic updates
+    .notifications-toggle = Update notifications

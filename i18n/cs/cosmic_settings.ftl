@@ -27,7 +27,7 @@ xdg-entry-input-comment = Nastavení klávesnice a myši
 xdg-entry-keyboard = Klávesnice
 xdg-entry-keyboard-comment = Vstupní zdroje, přepínání, vkládání speciálních znaků, zkratky
 xdg-entry-mouse = Myš
-xdg-entry-mouse-comment = Rychlost myši, zrychlení, přirozené rolování
+xdg-entry-mouse-comment = Rychlost myši, zrychlení, přirozené posouvání
 xdg-entry-network = Síť a Wi-Fi
 xdg-entry-network-comment = Správa síťových připojení
 xdg-entry-notifications = Oznámení
@@ -68,6 +68,8 @@ desktop = Plocha
 ## Desktop: Appearance
 
 appearance = Vzhled
+    .title = Přizpůsobení motivu
+    .description = Tapeta, barvy a celkový vzhled prostředí
 
 ## Desktop: Notifications
 
@@ -186,10 +188,11 @@ time-zone = Časové pásmo
     .auto = Automatické časové pásmo
     .auto-info = Vyžaduje službu polohy a internet
 time-format = Formát data a času
-    .twenty-four = 24 hodinový čas
-    .show-seconds = Zobrazit sekundy
-    .first = První den v týdnu
-    .show-date = Zobrazit datum v appletu pro čas
+    .twenty-four = 24hodinový čas
+    .show-seconds = Sekundy
+    .show-weekday = Den v týdnu
+    .first = První den týdne
+    .date = Datum
     .friday = Pátek
     .saturday = Sobota
     .sunday = Neděle
@@ -256,16 +259,16 @@ users = Uživatelé
 ## Input
 
 acceleration-desc = Automaticky upravuje citlivost snímání podle rychlosti
-primary-button = Hlavní tlačítko
+primary-button = Primární tlačítko
     .desc = Nastavuje pořadí fyzických tlačítek
     .left = Levé
     .right = Pravé
-scrolling = Rolování
-    .two-finger = Rolovat dvěma prsty
-    .edge = Rolovat jedním prstem podél okraje
-    .speed = Rychlost rolování
-    .natural = Přirozené rolování
-    .natural-desc = Roluje obsah místo zobrazení
+scrolling = Posouvání obsahu
+    .two-finger = Posouvat dvěma prsty
+    .edge = Posouvat jedním prstem podél okraje
+    .speed = Rychlost posouvání
+    .natural = Přirozené posouvání
+    .natural-desc = Při posouvání se pohybuje obsah, nikoli zobrazení
 
 ## Input: Keyboard
 
@@ -374,6 +377,7 @@ accessibility = Přístupnost
     .color-filters = Barevné filtry
     .shake-cursor = Nalezení ukazatele zatřesením
     .shake-cursor-desc = Rychlým zatřesením myší se ukazatel dočasně zvětší
+    .cursor-size = Velikost ukazatele
 hearing = Sluch
     .mono = Přehrávat stereo zvuk jako mono
 default = Výchozí
@@ -396,7 +400,6 @@ copy-to-clipboard = Kopírovat do schránky
 export = Exportovat
 hex = Hex
 import = Importovat
-mode-and-colors = Režim a barvy
 recent-colors = Nedávné barvy
 reset-to-default = Obnovit výchozí
 rgb = RGB
@@ -467,7 +470,7 @@ control-tint = Odstín ovládacích prvků
 frosted = Efekt ledového skla na systémovém rozhraní
     .desc = Použít rozmazané pozadí pro panel, dok, applety, spouštěč a knihovnu aplikací
 enable-export = Použít aktuální motiv v aplikacích GNOME
-    .desc = Ne všechny toolkity podporují automatické přepínání. Aplikace, které nejsou postaveny na COSMIC toolkitu mohou vyžadovat restart po změně motivu.
+    .desc = Ne všechny grafické knihovny podporují automatické přepínání motivů. Aplikace, které nejsou postaveny na knihovně COSMIC mohou vyžadovat po změně motivu restart.
 password-mismatch = Heslo a jeho potvrzení se musí shodovat
 invalid-username = Neplatné uživatelské jméno
 icon-theme = Motiv ikon
@@ -482,7 +485,6 @@ window-tiling = Dlaždicový režim oken
     .toggle-stacking = Přepnout režim skládání oken
     .toggle-floating = Přepnout plovoucí okno
     .toggle-orientation = Přepnout orientaci
-icons-and-toolkit = Motivy ikon a toolkitů
 interface-font = Písmo systému
 super-key = Akce klávesy Super
     .launcher = Otevřít spouštěč
@@ -490,10 +492,10 @@ super-key = Akce klávesy Super
     .applications = Otevřít aplikace
     .none = Žádná
 edge-gravity = Plovoucí okna se přichytávají k blízkým okrajům
-focus-navigation = Navigace zaměření
-    .focus-follows-cursor = Zaměření následuje kurzor
-    .focus-follows-cursor-delay = Zaměření následuje kurzor - zpoždění v ms
-    .cursor-follows-focus = Kurzor následuje zaměření
+focus-navigation = Aktivace oken
+    .focus-follows-cursor = Přesunutí kurzoru na okno způsobí jeho aktivaci
+    .focus-follows-cursor-delay = Přesunutí kurzoru na okno způsobí jeho aktivaci - zpoždění v ms
+    .cursor-follows-focus = Aktivace okna způsobí přesunutí kurzoru na něj
 workspaces-overview-thumbnails = Miniatury v přehledu pracovních ploch
     .show-number = Zobrazit číslo pracovní plochy
     .show-name = Zobrazit název pracovní plochy
@@ -519,16 +521,16 @@ magnifier = Lupa
                 { "" }
                 { $zoom_out } pro oddálení,
         }
-        Super + rolování kolečkem myši
-    .scroll_controls = Povolit přiblížení s myší nebo touchpadem pomocí Super + rolování
+        Super + posouvání kolečkem myši
+    .scroll_controls = Povolit přiblížení myší nebo touchpadem pomocí Super + posouvání
     .show_overlay = Zobrazit překrytí lupy
     .increment = Krok přiblížení
     .signin = Spustit lupu při přihlášení
     .applet = Lupu lze přepnout (zap/vyp) v nabídce zobrazené po kliknutí na applet přímo v panelu
-    .movement = Pohyb přiblíženého zobrazení
-    .continuous = Neustále s ukazatelem
+    .movement = Pohyb přiblížené oblasti
+    .continuous = Plynule s ukazatelem
     .onedge = Když ukazatel dosáhne okraje
-    .centered = Udržovat ukazatele ve středu obrazovky
+    .centered = Udržovat ukazatele uprostřed obrazovky
 color-filter = Typ barevného filtru
     .unknown = Neznámý filtr aktivní
     .greyscale = Stupně šedi
@@ -537,7 +539,6 @@ color-filter = Typ barevného filtru
     .tritanopia = Modrá/žlutá (oslabené vnímání modré, tritanopie)
 text-tint = Odstín textu rozhraní
     .desc = Používá se k odvození barev textu rozhraní, které mají dostatečný kontrast na různých površích
-experimental-settings = Experimentální nastavení
 display = Obrazovky
     .arrangement = Uspořádání obrazovek
     .arrangement-desc = Přetáhněte obrazovky pro jejich uspořádání
@@ -553,6 +554,9 @@ style = Styl
     .round = Kulatý
     .slightly-round = Mírně zaoblený
     .square = Hranatý
+    .frosty = Ledový
+    .glassy = Skleněný
+    .custom = Vlastní
     .frosted-glass = Efekt ledového skla
     .frosted-system-interface = Rozhraní systému
     .frosted-system-interface-desc = Použít efekt ledového skla pro spouštěč, knihovnu aplikací, přehled pracovních ploch a ovládací prvky na obrazovce
@@ -703,13 +707,13 @@ custom-shortcuts = Vlastní zkratky
     .context = Přidat vlastní zkratku
     .none = Žádné vlastní zkratky
 nav-shortcuts = Navigace
-    .prev-output = Zaměřit předchozí výstup
-    .next-output = Zaměřit následující výstup
-    .last-workspace = Zaměřit poslední pracovní plochu
-    .prev-workspace = Zaměřit předchozí pracovní plochu
-    .next-workspace = Zaměřit následující pracovní plochu
+    .prev-output = Aktivovat předchozí obrazovku
+    .next-output = Aktivovat následující obrazovku
+    .last-workspace = Aktivovat poslední pracovní plochu
+    .prev-workspace = Aktivovat předchozí pracovní plochu
+    .next-workspace = Aktivovat následující pracovní plochu
     .focus =
-        Zaměřit okno { $direction ->
+        Aktivovat okno { $direction ->
            *[down] dole
             [in] uvnitř
             [left] vlevo
@@ -718,7 +722,7 @@ nav-shortcuts = Navigace
             [up] nahoře
         }
     .output =
-        Přepnout na výstup { $direction ->
+        Přepnout na obrazovku { $direction ->
            *[down] dole
             [left] vlevo
             [right] vpravo
@@ -808,8 +812,8 @@ system-shortcut = Systém
 replace-shortcut-dialog = Nahradit zkratku?
     .desc = { $shortcut } je již používána { $name }. Pokud ji nahradíte, { $name } bude zakázána.
 click-behavior = Chování kliknutí
-    .click-finger = Pravé kliknutí dvěma prsty a střední tlačítko třemi prsty
-    .button-areas = Pravé kliknutí v pravém dolním rohu a střední tlačítko uprostřed dolní části
+    .click-finger = Sekundární kliknutí dvěma prsty a prostřední kliknutí třemi prsty
+    .button-areas = Sekundární kliknutí v pravém dolním rohu a prostřední kliknutí uprostřed dolního okraje
 pinch-to-zoom = Přiblížení gestem
     .desc = Použijte dva prsty k přiblížení obsahu v aplikacích, které to podporují
 tap-to-click = Kliknout klepnutím
@@ -853,7 +857,7 @@ startup-apps = Automaticky spouštěné aplikace
     .remove-dialog-description = Odstranit tuto aplikaci z automatického spouštění?
     .add-startup-app = Přidat aplikaci pro spouštění
 legacy-applications = Kompatibilita aplikací X11
-legacy-app-global-shortcuts = Globální zkratky aplikací X11
+legacy-app-global-shortcuts = Globální zkratky v aplikacích X11
     .desc = Globální zkratky umožňují, aby stisky kláves a události tlačítek myši provedené v aplikacích byly rozpoznány i jinými aplikacemi, například pro funkce typu push-to-talk nebo push-to-mute. Ve výchozím nastavení jsou v aplikacích X11 zakázány, aby jiné aplikace nemohly sledovat stisky kláves a události myši obsahující citlivé informace.
     .none = Žádné klávesy
     .modifiers = Modifikátory (Super, Shift, Control, Alt)
@@ -891,7 +895,7 @@ workspaces-overview = Přehled pracovních ploch
     .applications = Otevřít aplikace
 xdg-entry-notifications-keywords = COSMIC;Oznámení;Zámek;Zamykání;Zamykací;
 xdg-entry-touchpad = Touchpad
-xdg-entry-mouse-keywords = COSMIC;Myš;Zrychlení;Rolování;
+xdg-entry-mouse-keywords = COSMIC;Myš;Zrychlení;Posouvání;Rolování;
 xdg-entry-startup-apps-keywords = COSMIC;Automatické;Spuštění;Spouštění;Start;Aplikace;
 xdg-entry-wired-keywords = COSMIC;Drátové;LAN;Síť;Připojení;
 xdg-entry-appearance-keywords = COSMIC;Zvýraznění;Barva;Barvy;Akcent;Ikona;Ikony;Font;Písmo;Písma;Témata;Motivy;
@@ -935,3 +939,90 @@ bluetooth-display-pin = Párování Bluetooth
     .description = Zadejte prosím následující PIN na zařízení { $device } a poté stiskněte Enter
 rename = Přejmenovat
 bluetooth-rename-device = Přejmenovat zařízení
+mobility = Pohyb
+on-screen-keyboard = Klávesnice na obrazovce
+    .always-show = Zobrazovat vždy
+    .icon-on-panel = Ikona na panelu
+    .show-on-gamepad-shortcut = Zobrazit pomocí herního ovladače současným stisknutím tlačítek Start a Select/Back
+    .show-on-text-input = Zobrazit při výběru textového pole
+date-time-applet-settings-title = Applet pro datum a čas
+date-time-applet-settings-label = Nastavení appletu pro datum a čas
+xdg-entry-drawing-tablet = Grafický tablet
+xdg-entry-drawing-tablet-comment = Přiřazení k obrazovce
+xdg-entry-drawing-tablet-keywords = COSMIC;Tablet;Kreslení;Citlivost;
+drawing-tablet = Grafický tablet
+    .no-devices-detected = Nenalezeny žádné grafické tablety ani zařízení s perem
+    .map-to-display = Přiřadit k obrazovce
+    .not-set = Nenastaveno
+    .enabled = Povoleno
+drag-lock = Uzamknout na moment přetahování
+tap-and-drag = Táhnout klepnutím
+edit = Upravit
+mode = Režim
+theme-bundles-dark = Tmavý motiv
+theme-bundles-import = Importovat motiv
+theme-bundles-import-file = Vybrat soubor
+theme-bundles-import-input-label = Název motivu
+theme-bundles-light = Světlý motiv
+theme-bundles-rename-title = Přejmenovat motiv
+theme-bundles-save-as = Uložit jako…
+theme-bundles-save-as-title = Uložit motiv jako
+font-and-icons = Písmo a ikony
+icons-theme = Motiv ikon
+change-wallpaper = Změnit tapetu
+theme-bundles-theme-file = Starší soubor motivu
+theme-bundles-archive = Balíček motivu
+theme-bundles-empty = Zatím nejsou uloženy žádné motivy
+theme-bundles-import-title = Importovat motiv
+toolkit-theming = Vzhled grafických knihoven
+frequency-daily = Denně
+frequency-weekly = Týdně
+frequency-monthly = Mesíčně
+time-am = AM
+time-friday = Pátek
+time-hour = Hodina
+time-minute = Minuta
+time-monday = Pondělí
+time-pm = PM
+time-saturday = Sobota
+time-sunday = Neděle
+time-thursday = Čtvrtek
+time-tuesday = Úterý
+time-wednesday = Středa
+time-weekdays = Pracovní dny
+system-and-app-updates = Aktualizace systému a aplikací
+    .schedule = Plán automatických aktualizací
+    .automatic-toggle = Povolit automatické aktualizace
+    .notifications-toggle = Upozornění na aktualizace
+decoration-preference = Používat systémové záhlaví oken (pokud je to možné)
+    .desc = V některých případech mohou aplikace používat vlastní záhlaví oken
+cursor-theme = Motiv kurzoru
+no-wallpaper-selected = Není vybrána žádná tapeta
+power-button-led = Kontrolka LED pro tlačítko napájení
+    .active-brightness = Jas při zapnutí
+    .off-brightness = Jas při vypnutí
+    .suspend-brightness = Jas při uspání
+    .suspend-mode = Režim uspání
+    .continuous = Nepřetržitě
+    .pulse = Pulzování
+legacy-app-input-emulation = Emulace vstupu v aplikacích X11
+    .desc = Některé aplikace X11, například Steam Input nebo nástroje pro automatizaci, emulují vstup klávesnice a myši. Emulovaný vstup může být doručen jakémukoliv oknu, proto se COSMIC před jeho povolením nejprve zeptá. Aplikace jsou identifikovány podle názvu, který samy uvádějí, ten však není ověřován.
+    .allow-all = Povolit všechny aplikace X11 bez dotazování
+    .allow-all-desc = Aplikace, kterým jste přístup zamítli, zůstanou i nadále zamítnuté.
+    .apps = Oprávnění aplikací
+    .apps-count =
+        { $count ->
+            [0] Žádné
+            [one] 1 aplikace
+            [few] { $count } aplikace
+           *[other] { $count } aplikací
+        }
+    .remembered = Zapamatované aplikace
+    .remembered-desc = Tato rozhodnutí zůstanou zachována i po vašem odhlášení.
+    .empty = Žádné zapamatované aplikace. Až se vás aplikace zeptá, zvolte „Zapamatovat si mou volbu“ a aplikace se zde zobrazí.
+    .allow = Povolit
+    .deny = Nepovolovat
+    .remove = Zapomenout
+    .session = Pouze tato relace
+    .session-desc = Tato rozhodnutí platí pouze do vašeho odhlášení. Při příštím spuštění se aplikace zeptá znovu.
+    .remember = Zapamatovat

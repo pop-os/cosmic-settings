@@ -1,15 +1,15 @@
 [package]
 name = "cosmic-settings-accessibility-subscription"
-version = "1.9.0"
+version = "1.12.0"
 edition = "2024"
 license = "MPL-2.0"
 rust-version.workspace = true
 publish = true
 
 [dependencies]
-cosmic-dbus-a11y = { git = "https://github.com/pop-os/dbus-settings-bindings" }
-futures = "0.3.33"
+a11y-zbus = { git = "https://github.com/pop-os/dbus-settings-bindings" }
+futures = "0.3.34"
 iced_futures = { git = "https://github.com/pop-os/libcosmic" }
-tokio = { version = "1.53.1", features = ["sync", "time"] }
-tracing = "0.1.44"
-zbus = "5.18"
+tokio = { version = "1.54.1", features = ["sync", "time"] }
+tracing.workspace = true
+zbus = "6.5"

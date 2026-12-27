@@ -1,8 +1,8 @@
 use cosmic::cosmic_config::{Config, ConfigSet, CosmicConfigEntry};
 use cosmic::cosmic_theme::palette::{Srgb, Srgba};
 use cosmic::cosmic_theme::{
-    AlphaMap, BlurStrength, CornerRadii, DARK_THEME_BUILDER_ID, LIGHT_THEME_BUILDER_ID, Spacing,
-    Theme, ThemeBuilder, ThemeMode,
+    AlphaMap, BlurStrength, CornerRadii, DARK_THEME_BUILDER_ID, FontConfig, LIGHT_THEME_BUILDER_ID,
+    Spacing, Theme, ThemeBuilder, ThemeMode,
 };
 use cosmic::iced::core::Color;
 
@@ -72,9 +72,7 @@ impl From<(Option<Config>, Option<Config>, Option<Vec<Srgba>>)> for ThemeCustomi
             .destructive(theme.destructive.base.color)
             .spacing(theme.spacing)
             .success(theme.success.base.color)
-            .warning(theme.warning.base.color)
-            .neutral_tint(theme.palette.neutral_5.color)
-            .text_tint(theme.background(false).on.color);
+            .warning(theme.warning.base.color);
 
         theme_builder.gaps = theme.gaps;
 
@@ -181,6 +179,14 @@ impl Manager {
         };
 
         let mut data = std::iter::once(current).chain(other);
+        let mut sync_modes = vec![cosmic_theme_bundle_config::Mode::from_is_dark(
+            self.mode.0.is_dark,
+        )];
+        if let ThemeStaged::Both = stage {
+            sync_modes.push(cosmic_theme_bundle_config::Mode::from_is_dark(
+                !self.mode.0.is_dark,
+            ));
+        }
 
         cosmic::task::future(async move {
             for (builder, config) in data.by_ref() {
@@ -238,7 +244,7 @@ impl Manager {
                         _ = tx.set("transparent_secondary", new.secondary(true).clone());
                     }
                     if cur.shade != new.shade {
-                        _ = tx.set("shade", new.shade.clone());
+                        _ = tx.set("shade", new.shade);
                     }
                     if cur.success != new.success {
                         _ = tx.set("success", new.success.clone());
@@ -253,12 +259,20 @@ impl Manager {
                         _ = tx.set("warning_button", new.warning_button.clone());
                     }
                     if cur.window_hint != new.window_hint {
-                        _ = tx.set("window_hint", new.window_hint.clone());
+                        _ = tx.set("window_hint", new.window_hint);
                     }
                     if cur.accent_text != new.accent_text {
-                        _ = tx.set("accent_text", new.accent_text.clone());
+                        _ = tx.set("accent_text", new.accent_text);
                     }
                     _ = tx.commit();
+                }
+            }
+
+            if let Ok(store) = cosmic_theme_bundle_config::Store::new() {
+                for mode in sync_modes {
+                    if let Err(err) = store.sync_active(mode) {
+                        tracing::warn!(?err, ?mode, "failed to sync the active theme bundle");
+                    }
                 }
             }
 
@@ -366,6 +380,30 @@ impl Manager {
         }
     }
 
+    pub fn set_mono_font(&mut self, mono_font: FontConfig) {
+        let selected_customizer = self.selected_customizer_mut();
+        selected_customizer.builder.0.mono_font = mono_font.clone();
+        selected_customizer.theme.0.mono_font = mono_font.clone();
+    }
+
+    pub fn set_font(&mut self, font: FontConfig) {
+        let selected_customizer = self.selected_customizer_mut();
+        selected_customizer.builder.0.font = font.clone();
+        selected_customizer.theme.0.font = font.clone();
+    }
+
+    pub fn set_icon_theme(&mut self, icon_theme: String) {
+        let selected_customizer = self.selected_customizer_mut();
+        selected_customizer.builder.0.icon_theme = icon_theme.clone();
+        selected_customizer.theme.0.icon_theme = icon_theme;
+    }
+
+    pub fn set_cursor_theme(&mut self, cursor_theme: Option<String>) {
+        let selected_customizer = self.selected_customizer_mut();
+        selected_customizer.builder.0.cursor_theme = cursor_theme.clone();
+        selected_customizer.theme.0.cursor_theme = cursor_theme;
+    }
+
     // TODO: Make it rollback if the first operation succeeds and the second
     // one fails?
     pub fn set_active_hint(&mut self, active_hint: u32) -> Option<ThemeStaged> {
@@ -379,12 +417,6 @@ impl Manager {
     pub fn set_spacing(&mut self, spacing: Spacing) -> Option<ThemeStaged> {
         self.dark.set_spacing(spacing)?;
         self.light.set_spacing(spacing)?;
-        Some(ThemeStaged::Both)
-    }
-
-    pub fn set_corner_radii(&mut self, radii: CornerRadii) -> Option<ThemeStaged> {
-        self.dark.set_corner_radii(radii)?;
-        self.light.set_corner_radii(radii)?;
         Some(ThemeStaged::Both)
     }
 
@@ -551,6 +583,10 @@ impl ThemeCustomizer {
         let config = self.builder.1.as_ref()?;
 
         self.builder.0.set_text_tint(config, color).ok()?;
+        self.theme
+            .0
+            .set_text_tint(self.theme.1.as_ref()?, color)
+            .ok()?;
         Some(ThemeStaged::Current)
     }
 
@@ -558,6 +594,10 @@ impl ThemeCustomizer {
         let config = self.builder.1.as_ref()?;
 
         self.builder.0.set_neutral_tint(config, color).ok()?;
+        self.theme
+            .0
+            .set_control_tint(self.theme.1.as_ref()?, color)
+            .ok()?;
         Some(ThemeStaged::Current)
     }
 

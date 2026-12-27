@@ -11,17 +11,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use cosmic::app::ContextDrawer;
 #[cfg(feature = "xdg-portal")]
 use cosmic::dialog::file_chooser;
-use cosmic::iced::core::text::{Ellipsize, EllipsizeHeightLimit};
 use cosmic::iced::runtime::core::image::Handle as ImageHandle;
 use cosmic::iced::{Alignment, Color, Length, Subscription, window};
 use cosmic::widget::color_picker::ColorPickerUpdate;
 use cosmic::widget::segmented_button::{self, SingleSelectModel};
 use cosmic::widget::space::horizontal as horizontal_space;
 use cosmic::widget::{
-    ColorPickerModel, button, dropdown, icon, list_column, row, settings, tab_bar, text,
+    ColorPickerModel, ContextDrawer, button, dropdown, icon, list_column, row, settings, tab_bar,
+    text,
 };
 use cosmic::{Apply, Element, Task, surface};
 use cosmic_bg_config::Source;
@@ -144,6 +143,9 @@ pub struct Page {
     /// Whether to show the tab_bar or not.
     show_tab_bar: bool,
 
+    /// Bundle mode whose active look receives background edits from the appearance page.
+    target_mode: Option<cosmic_theme_bundle_config::Mode>,
+
     /// The display that is currently being configured.
     ///
     /// If set to `None`, all displays will have the same wallpaper.
@@ -184,6 +186,9 @@ pub struct Page {
 
     /// When set, applys a config update after images are loaded.
     update_config: Option<(usize, HashMap<String, (String, (u32, u32))>)>,
+
+    /// Whether the next update should write the selected wallpaper to config.
+    config_dirty: bool,
 }
 
 impl page::Page<crate::pages::Message> for Page {
@@ -210,8 +215,14 @@ impl page::Page<crate::pages::Message> for Page {
             return Task::none();
         }
 
+        let target_mode = self.target_mode;
+        let context = target_mode
+            .and_then(crate::pages::desktop::appearance::theme_bundles::display_background);
         let (task, on_enter_handle) = Task::future(async move {
-            let (service_config, displays) = wallpaper::config().await;
+            let (service_config, displays) = match context {
+                Some(context) => wallpaper::config_for(context).await,
+                None => wallpaper::config().await,
+            };
 
             crate::pages::Message::DesktopWallpaper(Message::Init(Box::new(InitUpdate {
                 service_config,
@@ -225,10 +236,12 @@ impl page::Page<crate::pages::Message> for Page {
     }
 
     fn on_leave(&mut self) -> Task<crate::pages::Message> {
+        self.target_mode = None;
         // Reclaim memory
         self.cached_display_handle = None;
         self.selection = Context::default();
-        self.outputs = SingleSelectModel::default();
+        self.outputs = SingleSelectModel::builder().text_ellipsize_end().build();
+        self.config_dirty = false;
 
         // Cancel the on_enter task if it was running.
         if let Some(handle) = self.on_enter_handle.take() {
@@ -238,22 +251,24 @@ impl page::Page<crate::pages::Message> for Page {
         Task::none()
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
-        self.context_view.map(|view| {
-            cosmic::app::context_drawer(
-                match view {
-                    ContextView::AddColor => crate::widget::color_picker_context_view(
-                        None,
-                        fl!("reset-to-default").into(),
-                        Message::ColorAdd,
-                        &self.color_model,
-                    )
-                    .map(crate::pages::Message::DesktopWallpaper),
-                },
-                crate::pages::Message::CloseContextDrawer,
-            )
-            .title(fl!("color-picker"))
-        })
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
+        let Some(view) = self.context_view.as_ref() else {
+            return cosmic::widget::context_drawer_disabled();
+        };
+
+        cosmic::widget::context_drawer(
+            match view {
+                ContextView::AddColor => crate::widget::color_picker_context_view(
+                    None,
+                    fl!("reset-to-default").into(),
+                    Message::ColorAdd,
+                    &self.color_model,
+                )
+                .map(crate::pages::Message::DesktopWallpaper),
+            },
+            crate::pages::Message::CloseContextDrawer,
+        )
+        .title(fl!("color-picker"))
     }
 
     /// Watch for state changes from the cosmic-bg session service.
@@ -285,6 +300,7 @@ impl Default for Page {
             on_enter_handle: None,
             context_view: None,
             show_tab_bar: false,
+            target_mode: None,
             active_output: None,
             cached_display_handle: None,
             categories: {
@@ -344,6 +360,7 @@ impl Default for Page {
             selected_rotation,
             selection: Context::default(),
             update_config: None,
+            config_dirty: false,
         };
 
         page.assign_recent_folders();
@@ -353,6 +370,10 @@ impl Default for Page {
 }
 
 impl Page {
+    pub fn set_target_mode(&mut self, mode: cosmic_theme_bundle_config::Mode) {
+        self.target_mode = Some(mode);
+    }
+
     fn get_selected_rotation(rotation_frequency: u64) -> usize {
         match rotation_frequency {
             0..=300 => MINUTES_5,
@@ -387,23 +408,61 @@ impl Page {
         }
     }
 
+    fn target_slideshow_image(&self, output: &str) -> Option<PathBuf> {
+        let mode = self.target_mode?;
+        let context = crate::pages::desktop::appearance::theme_bundles::display_background(mode)?;
+        let config = cosmic_bg_config::Config::load(&context).ok()?;
+        let entry = if config.same_on_all {
+            &config.default_background
+        } else {
+            config.entry(output).unwrap_or(&config.default_background)
+        };
+
+        match &entry.source {
+            Source::Path(path) => wallpaper::preview_path(path),
+            Source::Color(_) => None,
+        }
+    }
+
+    fn active_image_path(&self, output: &str) -> Option<PathBuf> {
+        let inactive_mode = self.target_mode.is_some_and(|mode| {
+            mode != crate::pages::desktop::appearance::theme_bundles::on_screen_mode()
+        });
+
+        if inactive_mode {
+            self.target_slideshow_image(output)
+        } else {
+            match self.config.current_image(output)? {
+                Source::Path(path) => Some(path),
+                Source::Color(_) => None,
+            }
+        }
+    }
+
     fn cache_display_image(&mut self) {
         self.cached_display_handle = None;
 
         let choice = match self.selection.active {
             Choice::Wallpaper(id) => self.selection.display_images.get(id),
 
-            Choice::Slideshow => self
-                .config_output()
-                .and_then(|output| match self.config.current_image(output)? {
-                    Source::Path(path) => {
-                        let id = self.wallpaper_id_from_path(&path)?;
-                        Some(&self.selection.display_images[id])
-                    }
+            Choice::Slideshow => {
+                let inactive_mode = self.target_mode.is_some_and(|mode| {
+                    mode != crate::pages::desktop::appearance::theme_bundles::on_screen_mode()
+                });
 
-                    Source::Color(_color) => None,
-                })
-                .or(self.selection.display_images.values().next()),
+                self.config_output()
+                    .and_then(|output| self.active_image_path(output))
+                    .as_ref()
+                    .and_then(|path| self.wallpaper_id_from_path(path))
+                    .and_then(|id| self.selection.display_images.get(id))
+                    .or_else(|| {
+                        if inactive_mode {
+                            None
+                        } else {
+                            self.selection.display_images.values().next()
+                        }
+                    })
+            }
 
             Choice::Color(_) => None,
         };
@@ -464,7 +523,23 @@ impl Page {
 
     /// Applies the current settings to cosmic-bg.
     pub fn config_apply(&mut self) {
+        let mode = self
+            .target_mode
+            .unwrap_or_else(crate::pages::desktop::appearance::theme_bundles::on_screen_mode);
+        let Some(context) =
+            crate::pages::desktop::appearance::theme_bundles::display_background(mode)
+        else {
+            tracing::warn!("failed to get background config for mode");
+            return;
+        };
+
+        // Keep the toggle effective even if the current selection cannot be written.
+        if let Err(error) = context.set_same_on_all(self.wallpaper_service_config.same_on_all) {
+            tracing::warn!(?error, "failed to set the same-on-all background setting");
+        }
+
         let Some(output) = self.config_output().map(String::from) else {
+            self.reload_background_config(&context);
             return;
         };
 
@@ -484,7 +559,10 @@ impl Page {
             Choice::Slideshow => {
                 match self.config_wallpaper_entry(output, self.config.current_folder()) {
                     Some(entry) => entry,
-                    None => return,
+                    None => {
+                        self.reload_background_config(&context);
+                        return;
+                    }
                 }
             }
 
@@ -492,9 +570,13 @@ impl Page {
                 if let Some(path) = self.selection.paths.get(key) {
                     match self.config_wallpaper_entry(output, path.clone()) {
                         Some(entry) => entry,
-                        None => return,
+                        None => {
+                            self.reload_background_config(&context);
+                            return;
+                        }
                     }
                 } else {
+                    self.reload_background_config(&context);
                     return;
                 }
             }
@@ -502,7 +584,50 @@ impl Page {
             Choice::Color(ref color) => Entry::new(output, wallpaper::Source::Color(color.clone())),
         };
 
-        wallpaper::set(&mut self.wallpaper_service_config, entry);
+        wallpaper::set(&mut self.wallpaper_service_config, &context, entry);
+        self.reload_background_config(&context);
+        if !self.wallpaper_service_config.same_on_all {
+            self.seed_missing_output_entries(&context);
+        }
+        if let Err(error) =
+            crate::pages::desktop::appearance::theme_bundles::sync_active_background_mode(mode)
+        {
+            tracing::warn!(?error, "failed to sync the active theme bundle background");
+        }
+    }
+
+    fn seed_missing_output_entries(&mut self, context: &cosmic_bg_config::Context) {
+        let template = self.wallpaper_service_config.default_background.clone();
+        let outputs: Vec<String> = self
+            .outputs
+            .iter()
+            .filter_map(|id| {
+                self.outputs
+                    .data::<OutputName>(id)
+                    .map(|name| name.0.clone())
+            })
+            .collect();
+
+        let mut changed = false;
+        for output in outputs {
+            if self.wallpaper_service_config.entry(&output).is_some() {
+                continue;
+            }
+            let mut entry = template.clone();
+            entry.output = output;
+            wallpaper::set(&mut self.wallpaper_service_config, context, entry);
+            changed = true;
+        }
+        if changed {
+            self.reload_background_config(context);
+        }
+    }
+
+    fn reload_background_config(&mut self, context: &cosmic_bg_config::Context) {
+        if let Ok(config) = wallpaper::Config::load(context) {
+            self.wallpaper_service_config = config;
+        }
+        self.cache_display_image();
     }
 
     /// Locate the ID of a wallpaper that's already stored in memory
@@ -577,6 +702,7 @@ impl Page {
                     let _ = self.config.set_current_folder(None);
                 } else {
                     self.select_first_wallpaper();
+                    self.config_dirty = true;
                 }
             }
 
@@ -668,7 +794,6 @@ impl Page {
             entry
                 .sampling_method(old_entry.sampling_method)
                 .filter_method(old_entry.filter_method.clone())
-                .filter_by_theme(old_entry.filter_by_theme)
         } else {
             entry
         }
@@ -773,7 +898,6 @@ impl Page {
                     remaining -= 1;
                     if remaining == 0 {
                         self.wallpaper_service_config_update(displays);
-                        self.config_apply();
                     } else {
                         self.update_config = Some((remaining, displays));
                     }
@@ -812,11 +936,13 @@ impl Page {
             Message::ColorSelect(color) => {
                 self.selection.active = Choice::Color(color);
                 self.cached_display_handle = None;
+                self.config_dirty = true;
             }
 
             Message::Fit(selection) => {
                 self.selected_fit = selection;
                 self.cache_display_image();
+                self.config_dirty = true;
             }
 
             Message::Output(id) => {
@@ -828,25 +954,32 @@ impl Page {
                 if let Err(err) = self.change_rotation_frequency(pos) {
                     tracing::warn!("Failed to save rotation frequency: {err}");
                 }
+                self.config_dirty = true;
             }
 
             Message::SameWallpaper(value) => {
                 self.wallpaper_service_config.same_on_all = value;
-                self.wallpaper_service_config.backgrounds.clear();
+                if value {
+                    self.wallpaper_service_config.backgrounds.clear();
+                    self.wallpaper_service_config.outputs.clear();
+                }
+                self.config_dirty = true;
             }
 
             Message::Select(id) => {
                 self.selection.active = Choice::Wallpaper(id);
                 self.cache_display_image();
+                self.config_dirty = true;
             }
 
             Message::Slideshow(enable) => {
                 if enable {
                     self.selection.active = Choice::Slideshow;
                     self.cache_display_image();
+                    self.config_dirty = true;
                 } else {
                     if let Some(output) = self.config_output()
-                        && let Some(Source::Path(path)) = self.config.current_image(output)
+                        && let Some(path) = self.active_image_path(output)
                         && let Some(entity) = self.wallpaper_id_from_path(&path)
                         && let Some(entry) = self.config_wallpaper_entry(output.to_owned(), path)
                     {
@@ -856,6 +989,7 @@ impl Page {
                     }
 
                     self.select_first_wallpaper();
+                    self.config_dirty = true;
                 }
             }
 
@@ -950,21 +1084,21 @@ impl Page {
                         _ => false,
                     };
                     if fix_active {
-                        self.selection.active =
-                            match self.wallpaper_service_config.default_background.source {
-                                Source::Path(ref path) if !path.is_dir() => self
-                                    .selection
-                                    .paths
-                                    .iter()
-                                    .find(|(_key, valid_path)| path == valid_path.as_path())
-                                    .map(|(key, _)| Choice::Wallpaper(key))
-                                    .unwrap_or_default(),
-                                Source::Path(_) => Choice::Slideshow,
-                                Source::Color(ref color) => {
-                                    self.selection.add_custom_color(color.clone());
-                                    Choice::Color(color.clone())
-                                }
+                        let source = self.active_background().source.clone();
+                        self.selection.active = match source {
+                            Source::Path(ref path) if !path.is_dir() => self
+                                .selection
+                                .paths
+                                .iter()
+                                .find(|(_key, valid_path)| path == valid_path.as_path())
+                                .map(|(key, _)| Choice::Wallpaper(key))
+                                .unwrap_or_default(),
+                            Source::Path(_) => Choice::Slideshow,
+                            Source::Color(ref color) => {
+                                self.selection.add_custom_color(color.clone());
+                                Choice::Color(color.clone())
                             }
+                        }
                     }
                 }
                 WallpaperEvent::Loaded => self.cache_display_image(),
@@ -998,7 +1132,6 @@ impl Page {
 
                 if custom_images == 0 {
                     self.wallpaper_service_config_update(update.displays);
-                    self.config_apply();
                 } else {
                     // Make note of how many images are to be loaded, with the display update for the service config.
                     self.update_config = Some((custom_images, update.displays));
@@ -1031,8 +1164,21 @@ impl Page {
             }
         }
 
-        self.config_apply();
+        if self.config_dirty {
+            self.config_dirty = false;
+            self.config_apply();
+        }
         Task::none()
+    }
+
+    fn active_background(&self) -> &Entry {
+        if self.wallpaper_service_config.same_on_all {
+            &self.wallpaper_service_config.default_background
+        } else {
+            self.config_output()
+                .and_then(|output| self.wallpaper_service_config.entry(output))
+                .unwrap_or(&self.wallpaper_service_config.default_background)
+        }
     }
 
     /// Selects the given wallpaper entry.
@@ -1044,6 +1190,9 @@ impl Page {
                     self.cache_display_image();
                 } else if let Some(entity) = self.wallpaper_id_from_path(path) {
                     self.select_wallpaper(entry, entity, path.is_dir());
+                } else {
+                    self.selection.active = Choice::default();
+                    self.cache_display_image();
                 }
             }
 
@@ -1204,17 +1353,11 @@ pub fn settings() -> Section<crate::pages::Message> {
             let mut children = Vec::with_capacity(3);
 
             let mut show_slideshow_toggle = true;
-            // Slideshow is enabled if the background path from cosmic-bg is a directory
-            let mut slideshow_enabled = page
-                .config_output()
-                .and_then(|output| page.wallpaper_service_config.entry(output))
-                .is_some_and(|entry| {
-                    if let Source::Path(path) = &entry.source {
-                        path.is_dir()
-                    } else {
-                        false
-                    }
-                });
+            // Slideshow is enabled if the effective background is a directory.
+            let mut slideshow_enabled = match &page.active_background().source {
+                Source::Path(path) => path.is_dir(),
+                Source::Color(_) => false,
+            };
 
             children.push(crate::widget::display_container(
                 match page.selection.active {
@@ -1254,7 +1397,6 @@ pub fn settings() -> Section<crate::pages::Message> {
             } else if page.show_tab_bar {
                 let element = tab_bar::horizontal(&page.outputs)
                     .button_alignment(Alignment::Center)
-                    .ellipsize(Ellipsize::End(EllipsizeHeightLimit::Lines(1)))
                     .on_activate(Message::Output);
 
                 children.push(element.into());

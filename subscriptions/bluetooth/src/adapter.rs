@@ -1,13 +1,17 @@
 // Copyright 2024 System76 <info@system76.com>
 // SPDX-License-Identifier: MPL-2.0
 
+use crate::properties::Properties;
 use crate::{Active, Event};
+use cosmic_bluez_zbus::adapter1::Adapter1Proxy;
 use std::collections::HashMap;
-use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
+use std::path::Path;
 use std::time::Duration;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::OwnedObjectPath;
+use zbus::proxy::CacheProperties;
+
+const ATTEMPTS: u64 = 5;
 
 #[derive(Default, Debug, Clone)]
 pub struct Adapter {
@@ -32,35 +36,15 @@ impl PartialEq for Adapter {
 impl Eq for Adapter {}
 
 impl Adapter {
-    pub async fn from_device(
-        proxy: &bluez_zbus::adapter1::Adapter1Proxy<'_>,
-    ) -> zbus::Result<Self> {
-        let (address, alias, scanning, enabled) = futures::try_join!(
-            proxy.address(),
-            proxy.alias(),
-            async {
-                Ok(
-                    if proxy.discoverable().await? && proxy.discovering().await? {
-                        Active::Enabled
-                    } else {
-                        Active::Disabled
-                    },
-                )
-            },
-            async {
-                Ok(if proxy.powered().await? {
-                    Active::Enabled
-                } else {
-                    Active::Disabled
-                })
-            }
-        )?;
-
-        Ok(Self {
-            alias,
-            address,
-            scanning,
-            enabled,
+    pub(crate) fn from_properties(adapter: &impl Properties) -> Option<Self> {
+        Some(Self {
+            alias: adapter.string("Alias").unwrap_or_default(),
+            address: adapter.string("Address")?,
+            scanning: Active::from(
+                adapter.boolean("Discoverable").unwrap_or(false)
+                    && adapter.boolean("Discovering").unwrap_or(false),
+            ),
+            enabled: Active::from(adapter.boolean("Powered").unwrap_or(false)),
         })
     }
 
@@ -100,32 +84,28 @@ pub enum AdapterUpdate {
 
 impl AdapterUpdate {
     #[must_use]
-    pub fn from_update(update: HashMap<&'_ str, zbus::zvariant::Value<'_>>) -> Vec<Self> {
+    pub fn from_update(update: HashMap<&'_ str, zbus::Variant<'_>>) -> Vec<Self> {
         update
             .into_iter()
             .filter_map(|(key, value)| {
                 match (key, value) {
-                    ("Alias", zbus::zvariant::Value::Str(value)) => Some(Self::Alias(value.into())),
-                    ("Discovering" | "Discoverable", zbus::zvariant::Value::Bool(value)) => {
+                    ("Alias", zbus::Variant::Str(value)) => Some(Self::Alias(value.into())),
+                    ("Discovering" | "Discoverable", zbus::Variant::Bool(value)) => {
                         Some(Self::Scanning(if value {
                             Active::Enabled
                         } else {
                             Active::Disabled
                         }))
                     }
-                    ("Powered", zbus::zvariant::Value::Bool(value)) => {
-                        Some(Self::Enabled(if value {
-                            Active::Enabled
-                        } else {
-                            Active::Disabled
-                        }))
-                    }
-                    ("Address", zbus::zvariant::Value::Str(value)) => {
-                        Some(Self::Address(value.into()))
-                    }
+                    ("Powered", zbus::Variant::Bool(value)) => Some(Self::Enabled(if value {
+                        Active::Enabled
+                    } else {
+                        Active::Disabled
+                    })),
+                    ("Address", zbus::Variant::Str(value)) => Some(Self::Address(value.into())),
                     // Battery
                     (message, value) => {
-                        tracing::error!(message, ?value, "adapter update");
+                        tracing::debug!(message, ?value, "adapter update");
                         None
                     }
                 }
@@ -134,23 +114,31 @@ impl AdapterUpdate {
     }
 }
 
-pub async fn start_discovery(connection: zbus::Connection, adapter_path: OwnedObjectPath) -> Event {
-    let result: zbus::Result<()> = Ok(());
+async fn proxy(
+    connection: &zbus::Connection,
+    path: OwnedObjectPath,
+) -> zbus::Result<Adapter1Proxy<'static>> {
+    Adapter1Proxy::builder(connection)
+        .path(path)
+        .cache_properties(CacheProperties::No)
+        .build()
+        .await
+}
 
-    let adapter = match bluez_zbus::get_adapter(&connection, adapter_path).await {
+pub async fn start_discovery(connection: zbus::Connection, adapter_path: OwnedObjectPath) -> Event {
+    let adapter = match proxy(&connection, adapter_path).await {
+        Ok(adapter) => adapter,
         Err(why) => {
             tracing::error!("Unable to get the adapter: {why}");
             return Event::DBusError(why);
         }
-        Ok(adapter) => adapter,
     };
 
-    for attempt in 1..5 {
+    let mut attempt = 1;
+    loop {
+        tracing::debug!("Starting discovery");
         let result = async {
             tracing::debug!("Starting discovery");
-            // We don't seem to be able to use join here as it seem to lead to some kind of race condition and not start scanning occasionally
-            adapter.set_pairable(true).await?;
-            adapter.set_discoverable(true).await?;
             if adapter.discovering().await? {
                 return Ok(());
             }
@@ -158,37 +146,35 @@ pub async fn start_discovery(connection: zbus::Connection, adapter_path: OwnedOb
         }
         .await;
 
-        if let Err(why) = result {
-            tracing::warn!("Unable to start bluetooth scanning: {why}");
-            tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
-        } else {
-            tracing::debug!("Discovery started");
-            return Event::Ok;
+        match result {
+            Ok(()) => {
+                tracing::debug!("Discovery started");
+                return Event::Ok;
+            }
+            Err(why) if attempt == ATTEMPTS => {
+                tracing::warn!("Unable to start bluetooth scanning: {why}");
+                return Event::DBusError(why);
+            }
+            Err(why) => {
+                tracing::warn!("Unable to start bluetooth scanning: {why}");
+                tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                attempt += 1;
+            }
         }
-    }
-
-    if let Err(why) = result {
-        Event::DBusError(why)
-    } else {
-        Event::Ok
     }
 }
 
 pub async fn stop_discovery(connection: zbus::Connection, adapter_path: OwnedObjectPath) -> Event {
-    let result: zbus::Result<()> = Ok(());
-
-    let adapter = match bluez_zbus::get_adapter(&connection, adapter_path).await {
-        Err(why) => return Event::DBusError(why),
+    let adapter = match proxy(&connection, adapter_path).await {
         Ok(adapter) => adapter,
+        Err(why) => return Event::DBusError(why),
     };
 
-    for attempt in 1..5 {
+    let mut attempt = 1;
+    loop {
+        tracing::debug!("Stopping discovery");
         let result = async {
             tracing::debug!("Stopping discovery");
-
-            // We don't seem to be able to use join here as it seem to lead to some kind of race condition and not stop scanning occasionally
-            adapter.set_pairable(false).await?;
-            adapter.set_discoverable(false).await?;
             if adapter.discovering().await? {
                 adapter.stop_discovery().await
             } else {
@@ -197,24 +183,58 @@ pub async fn stop_discovery(connection: zbus::Connection, adapter_path: OwnedObj
         }
         .await;
 
-        if let Err(why) = result {
-            tracing::warn!("Unable to stop bluetooth scanning: {why}");
-            if why.to_string().contains("No discovery started") {
+        match result {
+            Ok(()) => {
+                tracing::debug!("Discovery stopped");
+                return Event::Ok;
+            }
+            Err(why) if attempt == ATTEMPTS || why.to_string().contains("No discovery started") => {
+                tracing::warn!("Unable to stop bluetooth scanning: {why}");
                 return Event::DBusError(why);
             }
-
-            tracing::warn!("Unable to stop bluetooth scanning: {why}");
-            tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
-        } else {
-            tracing::debug!("Discovery stopped");
-            return Event::Ok;
+            Err(why) => {
+                tracing::warn!("Unable to stop bluetooth scanning: {why}");
+                tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                attempt += 1;
+            }
         }
     }
+}
 
-    if let Err(why) = result {
-        return Event::DBusError(why);
+pub async fn set_visible(
+    connection: zbus::Connection,
+    adapter_path: OwnedObjectPath,
+    visible: bool,
+) -> Event {
+    let adapter = match proxy(&connection, adapter_path).await {
+        Ok(adapter) => adapter,
+        Err(why) => return Event::DBusError(why),
+    };
+
+    let mut attempt = 1;
+    loop {
+        let result: zbus::Result<()> = async {
+            adapter.set_pairable(visible).await?;
+            if adapter.discoverable().await? != visible {
+                adapter.set_discoverable(visible).await?;
+            }
+            Ok(())
+        }
+        .await;
+
+        match result {
+            Ok(()) => return Event::Ok,
+            Err(why) if attempt == ATTEMPTS => {
+                tracing::warn!("Unable to change the adapter visibility: {why}");
+                return Event::DBusError(why);
+            }
+            Err(why) => {
+                tracing::warn!("Unable to change the adapter visibility: {why}");
+                tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                attempt += 1;
+            }
+        }
     }
-    Event::Ok
 }
 
 // In some distros, rfkill is only in sbin, which isn't normally in PATH
@@ -230,86 +250,87 @@ pub async fn change_adapter_status(
     adapter_path: OwnedObjectPath,
     active: bool,
 ) -> Event {
-    // rfkill will be persisted after reboot
-    let adapter = bluez_zbus::get_adapter(&connection, adapter_path.clone())
-        .await
-        .map_err(|err| Ok::<_, Infallible>(Event::DBusError(err)))
-        .unwrap();
-
-    let path = PathBuf::from(adapter_path.to_string());
-    let name = path.file_name().unwrap();
-
-    let mut cmd = tokio::process::Command::new("rfkill");
-    cmd.env("PATH", rfkill_path_var())
-        .arg("--noheadings")
-        .arg("--output")
-        .arg("ID,DEVICE");
-
-    let rfkill_list = cmd.output().await.ok();
-
-    if let Some(id) = rfkill_list.and_then(|o| {
-        let lines = String::from_utf8(o.stdout).ok()?;
-        lines.split('\n').into_iter().find_map(|row| {
-            let (id, cname) = row.trim().split_once(' ')?;
-            (name == cname).then_some(id.to_string())
-        })
-    }) {
-        if let Err(err) = tokio::process::Command::new("rfkill")
-            .env("PATH", rfkill_path_var())
-            .arg(if active { "unblock" } else { "block" })
-            .arg(id)
-            .output()
-            .await
-        {
-            tracing::error!("Failed to set bluetooth state using rfkill. {err:?}");
+    let adapter = match proxy(&connection, adapter_path.clone()).await {
+        Ok(adapter) => adapter,
+        Err(why) => {
+            tracing::error!("Unable to get the adapter: {why}");
+            return Event::DBusError(why);
         }
-        if !active {
-            return Event::Ok;
-        }
-    } else {
-        tracing::error!("Failed to find rfkill ID for bluetooth adapter {name:?}");
+    };
+
+    if rfkill(&adapter_path, active).await && !active {
+        return Event::Ok;
     }
 
-    let mut result: zbus::Result<()> = Ok(());
-    for attempt in 1..5 {
-        result = async {
-            adapter.set_powered(true).await?;
-            adapter.set_discoverable(true).await
+    let mut attempt = 1;
+    loop {
+        match adapter.set_powered(active).await {
+            Ok(()) => return Event::Ok,
+            Err(why) if attempt == ATTEMPTS => {
+                tracing::error!("Failed to change the adapter state: {why}");
+                return Event::DBusError(why);
+            }
+            Err(why) => {
+                tracing::warn!("Unable to change the adapter state: {why}");
+                tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
+                attempt += 1;
+            }
         }
+    }
+}
+
+async fn rfkill(adapter_path: &OwnedObjectPath, active: bool) -> bool {
+    let Some(name) = Path::new(adapter_path.as_str()).file_name() else {
+        return false;
+    };
+
+    let list = tokio::process::Command::new("rfkill")
+        .env("PATH", rfkill_path_var())
+        .args(["--noheadings", "--output", "ID,DEVICE"])
+        .output()
         .await;
-        if let Err(why) = &result {
-            tracing::warn!("Unable to change the adapter state: {why}");
-            tokio::time::sleep(Duration::from_millis(1000 * attempt)).await;
-        } else {
-            return Event::Ok;
+
+    let id = list.ok().and_then(|output| {
+        String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .find_map(|row| {
+                let mut columns = row.split_whitespace();
+                let id = columns.next()?;
+                (columns.next()? == name).then(|| id.to_owned())
+            })
+    });
+
+    let Some(id) = id else {
+        tracing::warn!("Failed to find rfkill ID for bluetooth adapter {name:?}");
+        return false;
+    };
+
+    let result = tokio::process::Command::new("rfkill")
+        .env("PATH", rfkill_path_var())
+        .arg(if active { "unblock" } else { "block" })
+        .arg(id)
+        .output()
+        .await;
+
+    match result {
+        Ok(output) if output.status.success() => true,
+        Ok(output) => {
+            tracing::error!(
+                "Failed to set bluetooth state using rfkill: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+            false
+        }
+        Err(why) => {
+            tracing::error!("Failed to set bluetooth state using rfkill. {why:?}");
+            false
         }
     }
-
-    if let Err(why) = result {
-        tracing::error!("Failed to change the adapter state!");
-        return Event::DBusError(why);
-    }
-
-    Event::Ok
 }
 
 pub async fn get_adapters(connection: zbus::Connection) -> Event {
-    let result: zbus::Result<HashMap<OwnedObjectPath, Adapter>> = async {
-        futures::future::join_all(
-            bluez_zbus::get_adapters(&connection)
-                .await?
-                .into_iter()
-                .map(|(path, proxy)| async move {
-                    Ok((path.to_owned(), Adapter::from_device(&proxy).await?))
-                }),
-        )
-        .await
-        .into_iter()
-        .collect::<zbus::Result<HashMap<_, _>>>()
-    }
-    .await;
-    match result {
-        Ok(adapters) => Event::SetAdapters(adapters),
+    match crate::subscription::managed_objects(&connection).await {
+        Ok((_, objects)) => Event::SetAdapters(crate::subscription::adapters(&objects)),
         Err(why) => {
             tracing::error!("dbus connection failed. {why}");
             Event::DBusError(why)

@@ -1,7 +1,6 @@
-use cosmic::app::ContextDrawer;
 use cosmic::iced::{Alignment, Length};
 use cosmic::widget::text_input::focus;
-use cosmic::widget::{button, icon, settings, text};
+use cosmic::widget::{ContextDrawer, button, icon, settings, text};
 use cosmic::{Apply, Element, Task, task, widget};
 use cosmic_settings_page::section::Entity;
 use cosmic_settings_page::{self as page, Content, Info, Section};
@@ -9,7 +8,7 @@ use freedesktop_desktop_entry::DesktopEntry;
 use itertools::Itertools;
 use slotmap::{Key, SlotMap};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use tracing::error;
 
@@ -28,7 +27,7 @@ pub struct Page {
     on_enter_handle: Option<cosmic::iced::task::Handle>,
     cached_startup_apps: Option<CachedApps>,
     application_search: String,
-    context: Option<Context>,
+    context: Context,
     app_to_remove: Option<DesktopEntry>,
     target_directory_type: Option<DirectoryType>,
 }
@@ -40,7 +39,7 @@ impl Default for Page {
             on_enter_handle: None,
             cached_startup_apps: None,
             application_search: String::new(),
-            context: None,
+            context: Context::AddApplication(DirectoryType::User),
             app_to_remove: None,
             target_directory_type: None,
         }
@@ -116,25 +115,22 @@ impl page::Page<crate::pages::Message> for Page {
         Some(vec![sections.insert(apps())])
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         match &self.context {
-            Some(Context::AddApplication(directory_type)) => {
+            Context::AddApplication(directory_type) => {
                 let search = widget::search_input("", &self.application_search)
                     .on_input(|i| Message::ApplicationSearch(i).into())
                     .on_clear(Message::ApplicationSearch(String::new()).into())
                     .id(ADD_APPLICATION_SEARCH.clone())
                     .apply(Element::from);
 
-                Some(
-                    cosmic::app::context_drawer(
-                        self.add_application_context_view(directory_type.clone()),
-                        crate::pages::Message::CloseContextDrawer,
-                    )
-                    .title(fl!("startup-apps", "add-startup-app"))
-                    .header(search),
+                cosmic::widget::context_drawer(
+                    self.add_application_context_view(directory_type.clone()),
+                    crate::pages::Message::CloseContextDrawer,
                 )
+                .title(fl!("startup-apps", "add-startup-app"))
+                .header(search)
             }
-            None => None,
         }
     }
 
@@ -217,7 +213,7 @@ impl page::Page<crate::pages::Message> for Page {
 }
 
 impl Page {
-    pub fn update(&mut self, message: Message) -> Task<crate::Message> {
+    pub fn update(&mut self, core: &mut cosmic::Core, message: Message) -> Task<crate::Message> {
         match message {
             Message::UpdateStartupApplications(cached_apps) => {
                 self.cached_startup_apps = Some(cached_apps);
@@ -226,7 +222,7 @@ impl Page {
                 self.application_search = search;
             }
             Message::ShowApplicationSidebar(directory_type) => {
-                self.context = Some(Context::AddApplication(directory_type));
+                self.context = Context::AddApplication(directory_type);
                 return cosmic::task::message(crate::app::Message::OpenContextDrawer(self.entity))
                     .chain(task::message(Message::FocusAddApplicationSearch));
             }
@@ -241,40 +237,33 @@ impl Page {
 
                 _ = std::fs::create_dir_all(directory_to_target.as_path());
 
-                if let Ok(exists) = std::fs::exists(directory_to_target.join(file_name.clone()))
-                    && !exists
-                {
-                    // when adding an application, we want to symlink to be more user-friendly
-                    // this ensures that, as an application gets updated / removed, so does the
-                    // symlink
-                    match std::os::unix::fs::symlink(
-                        app.clone().path,
-                        directory_to_target.join(file_name),
-                    ) {
-                        Ok(_) => {
-                            if let Some(ref mut cached_startup_apps) = self.cached_startup_apps {
-                                let target_apps = cached_startup_apps.apps.get(&directory_type);
-                                if let Some(target_apps) = target_apps {
-                                    let mut new_apps = target_apps.clone();
-                                    new_apps.push(app.clone());
-                                    sort_entries_by_name(
-                                        &mut new_apps,
-                                        &cached_startup_apps.locales,
-                                    );
+                let link_path = directory_to_target.join(file_name);
 
-                                    cached_startup_apps
-                                        .apps
-                                        .insert(directory_type.clone(), new_apps);
-                                }
+                // when adding an application, we want to symlink to be more user-friendly
+                // this ensures that, as an application gets updated / removed, so does the
+                // symlink
+                match create_autostart_symlink(&link_path, &app.path) {
+                    Ok(true) => {
+                        if let Some(ref mut cached_startup_apps) = self.cached_startup_apps {
+                            let target_apps = cached_startup_apps.apps.get(&directory_type);
+                            if let Some(target_apps) = target_apps {
+                                let mut new_apps = target_apps.clone();
+                                new_apps.push(app.clone());
+                                sort_entries_by_name(&mut new_apps, &cached_startup_apps.locales);
+
+                                cached_startup_apps
+                                    .apps
+                                    .insert(directory_type.clone(), new_apps);
                             }
                         }
-                        Err(e) => {
-                            error!(?e, "Failed to symlink");
-                        }
+                    }
+                    Ok(false) => {}
+                    Err(e) => {
+                        error!(?e, "Failed to symlink");
                     }
                 }
 
-                self.context = None;
+                return cosmic::Task::done(crate::pages::Message::CloseContextDrawer.into());
             }
             Message::RemoveStartupApplication(directory_type, app, confirm) => {
                 if !confirm {
@@ -289,11 +278,12 @@ impl Page {
 
                     let directory_to_target =
                         directories.first().expect("Always at least one directory");
-                    if let Ok(exists) = std::fs::exists(directory_to_target.join(file_name.clone()))
-                        && exists
-                    {
+
+                    let file_path = directory_to_target.join(file_name);
+
+                    if std::fs::symlink_metadata(&file_path).is_ok() {
                         // remove_file works for both regular files & symlinks
-                        match std::fs::remove_file(directory_to_target.join(file_name)) {
+                        match std::fs::remove_file(&file_path) {
                             Ok(_) => {
                                 if let Some(ref mut cached_startup_apps) = self.cached_startup_apps
                                 {
@@ -319,33 +309,29 @@ impl Page {
                     }
                     self.app_to_remove = None;
                     self.target_directory_type = None;
-                    self.context = None;
                 }
             }
             Message::CancelRemoveStartupApplication => {
                 self.app_to_remove = None;
                 self.target_directory_type = None;
-                self.context = None;
             }
-            Message::FocusAddApplicationSearch => {
+            Message::FocusAddApplicationSearch if core.show_context() => {
                 // retry until the widget is in the tree and focused or the dialog is removed.
-                if matches!(self.context, Some(Context::AddApplication(_))) {
-                    return cosmic::iced::runtime::task::widget(
-                        cosmic::iced::core::widget::operation::focusable::find_focused(),
-                    )
-                    .collect()
-                    .then(|id| {
-                        if id
-                            .first()
-                            .is_some_and(|id| *id == ADD_APPLICATION_SEARCH.clone())
-                        {
-                            Task::none()
-                        } else {
-                            focus(ADD_APPLICATION_SEARCH.clone())
-                                .chain(task::message(Message::FocusAddApplicationSearch))
-                        }
-                    });
-                }
+                return cosmic::iced::runtime::task::widget(
+                    cosmic::iced::core::widget::operation::focusable::find_focused(),
+                )
+                .collect()
+                .then(|id| {
+                    if id
+                        .first()
+                        .is_some_and(|id| *id == ADD_APPLICATION_SEARCH.clone())
+                    {
+                        Task::none()
+                    } else {
+                        focus(ADD_APPLICATION_SEARCH.clone())
+                            .chain(task::message(Message::FocusAddApplicationSearch))
+                    }
+                });
             }
             _ => {}
         }
@@ -363,8 +349,20 @@ impl Page {
         let search_input = &self.application_search.trim().to_lowercase();
 
         if let Some(startup_apps) = &self.cached_startup_apps {
+            let all_startup_apps: HashSet<(&str, PathBuf)> = startup_apps
+                .apps
+                .values()
+                .flatten()
+                .map(|app| {
+                    (
+                        app.appid.as_str(),
+                        std::fs::read_link(app.path.clone()).unwrap_or(app.path.clone()),
+                    )
+                })
+                .collect();
             for app in &startup_apps.all_apps {
-                if let Some(name) = app.name(&startup_apps.locales)
+                if !all_startup_apps.contains(&(app.appid.as_str(), app.path.clone()))
+                    && let Some(name) = app.name(&startup_apps.locales)
                     && let Some(exec) = app.exec()
                     && (search_input.is_empty()
                         || exec.to_lowercase().contains(search_input)
@@ -466,6 +464,30 @@ fn apps() -> Section<crate::pages::Message> {
 
             view.into()
         })
+}
+
+/// Creates a symbolic link at `link_path` pointing to `target` for the autostart entry.
+///
+/// Returns `Ok(true)` if the symbolic link was created; `Ok(false)` if the entry already exists and remains unchanged;
+/// or an error if the symbolic link could not be created.
+fn create_autostart_symlink(link_path: &Path, target: &Path) -> std::io::Result<bool> {
+    match std::fs::symlink_metadata(link_path) {
+        Ok(metadata) => {
+            let broken_symlink =
+                metadata.file_type().is_symlink() && std::fs::metadata(link_path).is_err();
+            if !broken_symlink {
+                // A valid entry already exists; leave it as is.
+                return Ok(false);
+            }
+            // Replace the broken symbolic link with a new one.
+            std::fs::remove_file(link_path)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+
+    std::os::unix::fs::symlink(target, link_path)?;
+    Ok(true)
 }
 
 fn sort_entries_by_name(entries: &mut [DesktopEntry], locales: &[String]) {

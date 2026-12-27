@@ -40,8 +40,7 @@ impl Config {
             }
         };
 
-        let state = match cosmic_config::Config::new_state("com.system76.CosmicBackground", VERSION)
-        {
+        let state = match cosmic_config::Config::new_state(cosmic_bg_config::NAME, VERSION) {
             Ok(state) => state,
             Err(why) => {
                 tracing::warn!(?why, "failed to get state");
@@ -127,7 +126,11 @@ impl Config {
 
             for data_dir in data_dirs {
                 let potential_path = PathBuf::from(data_dir).join(BACKGROUNDS_DIR);
-                if let Ok(true) = &potential_path.try_exists() {
+                if let Ok(true) = &potential_path.try_exists()
+                    && potential_path
+                        .read_dir()
+                        .is_ok_and(|mut entries| entries.next().is_some())
+                {
                     return potential_path;
                 }
             }

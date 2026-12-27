@@ -6,13 +6,12 @@ use std::time::Duration;
 
 use super::{ShortcutBinding, ShortcutMessage, ShortcutModel};
 
-use cosmic::app::ContextDrawer;
 use cosmic::iced::keyboard::key::Named;
 use cosmic::iced::keyboard::{Key, Location, Modifiers};
 use cosmic::iced::platform_specific::shell::wayland::commands::keyboard_shortcuts_inhibit;
 use cosmic::iced::platform_specific::shell::wayland::keymap;
 use cosmic::iced::{Alignment, Length};
-use cosmic::widget::{self, button, icon};
+use cosmic::widget::{self, ContextDrawer, button, icon};
 use cosmic::{Apply, Element, Task};
 use cosmic_settings_config::Binding;
 use cosmic_settings_config::shortcuts::{Action, Shortcuts};
@@ -552,16 +551,14 @@ impl page::Page<crate::pages::Message> for Page {
             .map(|el| el.map(|m| crate::pages::Message::CustomShortcuts(Message::Shortcut(m))))
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
         if self.add_shortcut.active {
-            Some(
-                cosmic::app::context_drawer(
-                    self.add_keybinding_context()
-                        .map(crate::pages::Message::CustomShortcuts),
-                    crate::pages::Message::CloseContextDrawer,
-                )
-                .title(fl!("custom-shortcuts", "context")),
+            cosmic::widget::context_drawer(
+                self.add_keybinding_context()
+                    .map(crate::pages::Message::CustomShortcuts),
+                crate::pages::Message::CloseContextDrawer,
             )
+            .title(fl!("custom-shortcuts", "context"))
         } else {
             self.model.context_drawer(|msg| {
                 crate::pages::Message::CustomShortcuts(Message::Shortcut(msg))

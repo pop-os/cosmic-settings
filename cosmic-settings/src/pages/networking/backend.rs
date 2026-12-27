@@ -371,25 +371,13 @@ pub struct ActiveConnectionRecord {
     state: devices::ActiveConnectionState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Default, Debug, Clone, PartialEq, Eq)]
 pub struct NetworkManagerState {
     pub wireless_access_points: Vec<available_wifi::AccessPoint>,
     pub active_conns: Vec<current_networks::ActiveConnectionInfo>,
     pub known_access_points: Vec<available_wifi::AccessPoint>,
     pub wifi_enabled: bool,
     pub airplane_mode: bool,
-}
-
-impl Default for NetworkManagerState {
-    fn default() -> Self {
-        Self {
-            wireless_access_points: Vec::new(),
-            active_conns: Vec::new(),
-            known_access_points: Vec::new(),
-            wifi_enabled: false,
-            airplane_mode: false,
-        }
-    }
 }
 
 impl NetworkManagerState {
@@ -425,7 +413,7 @@ impl NetworkManagerState {
             )
             .into_values()
             .collect::<Vec<_>>();
-        wireless_access_points.sort_by(|a, b| b.strength.cmp(&a.strength));
+        wireless_access_points.sort_by_key(|a| std::cmp::Reverse(a.strength));
 
         let active_infos = active_connection_infos(active_conns);
         let saved_wifi = saved_wifi_profiles(&saved_connections);
@@ -470,9 +458,7 @@ impl NetworkManagerState {
             active_conns: active_infos,
             known_access_points,
             wifi_enabled: wifi_state.map(|state| state.enabled).unwrap_or(false),
-            airplane_mode: airplane_mode
-                .map(|state| state.is_airplane_mode())
-                .unwrap_or(false),
+            airplane_mode: airplane_mode.is_ok_and(|state| state.is_airplane_mode()),
         })
     }
 
@@ -590,7 +576,7 @@ pub async fn watch(nm: NetworkManager, mut output: futures::channel::mpsc::Sende
                     Ok(NetworkEvent::DeviceChanged { .. } | NetworkEvent::SettingsChanged(_)) => Some(Event::Devices),
                     Ok(NetworkEvent::ActiveConnectionsChanged) => Some(Event::ActiveConns),
                     Ok(NetworkEvent::WirelessEnabledChanged) => Some(Event::WiFiEnabled(
-                        nm.wifi_state().await.map(|state| state.enabled).unwrap_or(false),
+                        nm.wifi_state().await.is_ok_and(|state| state.enabled),
                     )),
                     Ok(NetworkEvent::ConnectivityChanged | NetworkEvent::NetworkManagerRestarted) => Some(Event::ActiveConns),
                     Ok(_) => None,
@@ -1028,180 +1014,16 @@ pub async fn import_openvpn(path: impl AsRef<Path>) -> Result<(), Error> {
 pub async fn import_wireguard(path: impl AsRef<Path>, name: &str) -> Result<(), Error> {
     use nmrs::builders::WireGuardBuilder;
 
-    let nm = NetworkManager::new().await?;
-    let config = parse_wireguard_config(path.as_ref(), name)?;
-    let mut builder = WireGuardBuilder::new(&config.name)
-        .private_key(config.private_key)
-        .address(config.address)
-        .add_peers(config.peers)
-        .autoconnect(false);
-
-    if !config.dns.is_empty() {
-        builder = builder.dns(config.dns);
-    }
-    if let Some(mtu) = config.mtu {
-        builder = builder.mtu(mtu);
-    }
-
-    nm.add_connection(builder.build()?).await?;
-    Ok(())
-}
-
-struct ParsedWireGuard {
-    name: String,
-    private_key: String,
-    address: String,
-    dns: Vec<String>,
-    mtu: Option<u32>,
-    peers: Vec<nmrs::WireGuardPeer>,
-}
-
-fn parse_wireguard_config(path: &Path, name: &str) -> Result<ParsedWireGuard, Error> {
+    let path = path.as_ref();
     let contents = std::fs::read_to_string(path)
         .map_err(|err| Error::Message(format!("failed to read {}: {err}", path.display())))?;
-    let mut section = "";
-    let mut private_key = None;
-    let mut address = None;
-    let mut dns = Vec::new();
-    let mut mtu = None;
-    let mut peers = Vec::new();
-    let mut peer_public_key: Option<String> = None;
-    let mut peer_endpoint: Option<String> = None;
-    let mut peer_allowed_ips: Vec<String> = Vec::new();
-    let mut peer_preshared_key: Option<String> = None;
-    let mut peer_keepalive: Option<u32> = None;
 
-    let flush_peer = |peers: &mut Vec<nmrs::WireGuardPeer>,
-                      public_key: &mut Option<String>,
-                      endpoint: &mut Option<String>,
-                      allowed_ips: &mut Vec<String>,
-                      preshared_key: &mut Option<String>,
-                      keepalive: &mut Option<u32>|
-     -> Result<(), Error> {
-        if public_key.is_none()
-            && endpoint.is_none()
-            && allowed_ips.is_empty()
-            && preshared_key.is_none()
-            && keepalive.is_none()
-        {
-            return Ok(());
-        }
-
-        let public_key = public_key
-            .take()
-            .ok_or_else(|| Error::Message("WireGuard peer is missing PublicKey".to_string()))?;
-        let endpoint = endpoint
-            .take()
-            .ok_or_else(|| Error::Message("WireGuard peer is missing Endpoint".to_string()))?;
-        if allowed_ips.is_empty() {
-            return Err(Error::Message(
-                "WireGuard peer is missing AllowedIPs".to_string(),
-            ));
-        }
-
-        let mut peer = nmrs::WireGuardPeer::new(public_key, endpoint, std::mem::take(allowed_ips));
-        if let Some(psk) = preshared_key.take() {
-            peer = peer.with_preshared_key(psk);
-        }
-        if let Some(interval) = keepalive.take() {
-            peer = peer.with_persistent_keepalive(interval);
-        }
-        peers.push(peer);
-        Ok(())
-    };
-
-    for raw_line in contents.lines() {
-        let line = raw_line
-            .split_once('#')
-            .map_or(raw_line, |(line, _)| line)
-            .trim();
-        if line.is_empty() {
-            continue;
-        }
-
-        if line.starts_with('[') && line.ends_with(']') {
-            if section.eq_ignore_ascii_case("Peer") {
-                flush_peer(
-                    &mut peers,
-                    &mut peer_public_key,
-                    &mut peer_endpoint,
-                    &mut peer_allowed_ips,
-                    &mut peer_preshared_key,
-                    &mut peer_keepalive,
-                )?;
-            }
-            section = &line[1..line.len() - 1];
-            continue;
-        }
-
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let key = key.trim();
-        let value = value.trim();
-
-        if section.eq_ignore_ascii_case("Interface") {
-            match key.to_ascii_lowercase().as_str() {
-                "privatekey" => private_key = Some(value.to_string()),
-                "address" => {
-                    address = value
-                        .split(',')
-                        .map(str::trim)
-                        .find(|value| value.contains('.'))
-                        .or_else(|| value.split(',').map(str::trim).next())
-                        .map(ToOwned::to_owned);
-                }
-                "dns" => dns.extend(
-                    value
-                        .split(',')
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                        .map(ToOwned::to_owned),
-                ),
-                "mtu" => mtu = value.parse().ok(),
-                _ => {}
-            }
-        } else if section.eq_ignore_ascii_case("Peer") {
-            match key.to_ascii_lowercase().as_str() {
-                "publickey" => peer_public_key = Some(value.to_string()),
-                "endpoint" => peer_endpoint = Some(value.to_string()),
-                "allowedips" => {
-                    peer_allowed_ips.extend(
-                        value
-                            .split(',')
-                            .map(str::trim)
-                            .filter(|value| !value.is_empty())
-                            .map(ToOwned::to_owned),
-                    );
-                }
-                "presharedkey" => peer_preshared_key = Some(value.to_string()),
-                "persistentkeepalive" => peer_keepalive = value.parse().ok(),
-                _ => {}
-            }
-        }
-    }
-
-    if section.eq_ignore_ascii_case("Peer") {
-        flush_peer(
-            &mut peers,
-            &mut peer_public_key,
-            &mut peer_endpoint,
-            &mut peer_allowed_ips,
-            &mut peer_preshared_key,
-            &mut peer_keepalive,
-        )?;
-    }
-
-    Ok(ParsedWireGuard {
-        name: name.to_string(),
-        private_key: private_key
-            .ok_or_else(|| Error::Message("WireGuard config is missing PrivateKey".to_string()))?,
-        address: address
-            .ok_or_else(|| Error::Message("WireGuard config is missing Address".to_string()))?,
-        dns,
-        mtu,
-        peers,
-    })
+    let nm = NetworkManager::new().await?;
+    let settings = WireGuardBuilder::from_conf_str(&contents, name)?
+        .autoconnect(false)
+        .build()?;
+    nm.add_connection(settings).await?;
+    Ok(())
 }
 
 fn active_connection_infos(

@@ -5,9 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::widget::selection_context_item;
-use cosmic::app::{ContextDrawer, context_drawer};
 use cosmic::iced::{Alignment, Length};
-use cosmic::widget::{self, button};
+use cosmic::widget::{self, ContextDrawer, button, context_drawer};
 use cosmic::{Apply, Element};
 use cosmic_config::{ConfigGet, ConfigSet};
 use cosmic_settings_page::{self as page, Section, section};
@@ -159,8 +158,12 @@ impl page::Page<crate::pages::Message> for Page {
         cosmic::Task::none()
     }
 
-    fn context_drawer(&self) -> Option<ContextDrawer<'_, crate::pages::Message>> {
-        Some(match self.context.as_ref()? {
+    fn context_drawer(&self) -> ContextDrawer<'_, crate::pages::Message> {
+        let Some(view) = self.context.as_ref() else {
+            return cosmic::widget::context_drawer_disabled();
+        };
+
+        match view {
             ContextView::AddLanguage => {
                 let search = widget::search_input("", &self.add_language_search)
                     .on_input(Message::AddLanguageSearch)
@@ -203,7 +206,7 @@ impl page::Page<crate::pages::Message> for Page {
                 .title(fl!("region"))
                 .header(search)
             }
-        })
+        }
     }
 }
 
@@ -653,7 +656,7 @@ pub async fn page_reload() -> eyre::Result<PageRefresh> {
 
     let registry = locale::Registry::new().wrap_err("failed to get locale registry")?;
 
-    let system_locales: BTreeMap<String, SystemLocale> = locale1::locale1Proxy::new(&conn)
+    let system_locales: BTreeMap<String, SystemLocale> = locale1_zbus::locale1Proxy::new(&conn)
         .await
         .wrap_err("locale1 proxy connect error")?
         .locale()
@@ -848,7 +851,7 @@ pub async fn set_locale(lang: String, region: String) -> eyre::Result<()> {
         .await
         .wrap_err("failed to connect to system D-Bus")?;
 
-    let proxy = locale1::locale1Proxy::new(&conn)
+    let proxy = locale1_zbus::locale1Proxy::new(&conn)
         .await
         .wrap_err("failed to create locale1 D-Bus proxy")?;
 

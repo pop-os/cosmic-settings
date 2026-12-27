@@ -38,6 +38,8 @@ pub enum Message {
     #[cfg(feature = "page-about")]
     About(system::about::Message),
     Appearance(desktop::appearance::Message),
+    AppearanceTheme(desktop::appearance::Message),
+    AppearancePreview(Option<cosmic::theme::Theme>),
     Applications(applications::Message),
     #[cfg(feature = "page-bluetooth")]
     Bluetooth(bluetooth::Message),
@@ -63,6 +65,8 @@ pub enum Message {
     },
     #[cfg(feature = "page-input")]
     Input(input::Message),
+    #[cfg(feature = "page-input")]
+    DrawingTablet(input::drawing_tablet::Message),
     #[cfg(feature = "page-input")]
     Keyboard(input::keyboard::Message),
     #[cfg(feature = "page-input")]
@@ -93,6 +97,8 @@ pub enum Message {
     #[cfg(feature = "page-sound")]
     SoundDeviceProfiles(sound::device_profiles::Message),
     StartupApps(applications::startup_apps::Message),
+    #[cfg(feature = "pop-os")]
+    Updates(system::os_updates::Message),
     #[cfg(feature = "page-users")]
     User(system::users::Message),
     #[cfg(feature = "page-input")]

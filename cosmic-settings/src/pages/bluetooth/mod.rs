@@ -14,7 +14,7 @@ use slotmap::SlotMap;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
-use zbus::zvariant::OwnedObjectPath;
+use zbus::OwnedObjectPath;
 
 #[cfg(test)]
 use crate::service_manager::MockServiceManager;
@@ -104,13 +104,18 @@ impl Model {
         }
 
         self.update_status();
+        self.search_with_selected_adapter(connection)
+    }
 
-        if let Some((path, existing)) = self.get_selected_adapter_mut()
-            && existing.enabled == Active::Enabled
-            && existing.scanning == Active::Disabled
-        {
-            existing.scanning = Active::Enabling;
-            return Some(start_discovery(connection, path));
+    fn search_with_selected_adapter(
+        &mut self,
+        connection: zbus::Connection,
+    ) -> Option<impl Future<Output = Event> + Send + 'static> {
+        let (path, adapter) = self.get_selected_adapter_mut()?;
+
+        if adapter.enabled == Active::Enabled && adapter.scanning == Active::Disabled {
+            adapter.scanning = Active::Enabling;
+            return Some(search(connection, path));
         }
 
         None
@@ -228,7 +233,7 @@ impl page::Page<crate::pages::Message> for Page {
             // Execute within task to ensure it completes before the app exits.
             task = Task::future(async move {
                 for (path, _) in adapters {
-                    stop_discovery(connection.clone(), path.clone()).await;
+                    stop_search(connection.clone(), path).await;
                 }
                 _ = agent::unregister(connection).await;
             })
@@ -361,7 +366,7 @@ impl page::Page<crate::pages::Message> for Page {
             Dialog::RenameDevice { name, .. } => {
                 let is_valid = is_valid_bluetooth_alias(name);
                 let input = widget::text_input("", name)
-                    .on_input(|value| Message::RenameDeviceInput(value))
+                    .on_input(Message::RenameDeviceInput)
                     .on_submit(|_| Message::RenameDeviceConfirm);
 
                 let rename_button = widget::button::suggested(fl!("rename"))
@@ -512,6 +517,12 @@ impl Page {
                     if let Some(adapter) = select_adapter {
                         return cosmic::task::message(Message::SelectAdapter(Some(adapter)));
                     }
+
+                    if let Some(connection) = self.connection.clone()
+                        && let Some(search) = self.model.search_with_selected_adapter(connection)
+                    {
+                        return cosmic::task::future(search);
+                    }
                 }
 
                 Event::UpdatedAdapter(path, update) => {
@@ -599,11 +610,14 @@ impl Page {
                     };
 
                     match message {
-                        bluez_zbus::agent1::Message::RequestAuthorization { response, .. } => {
+                        cosmic_bluez_zbus::agent1::Message::RequestAuthorization {
+                            response,
+                            ..
+                        } => {
                             _ = response.send(true);
                         }
 
-                        bluez_zbus::agent1::Message::RequestConfirmation {
+                        cosmic_bluez_zbus::agent1::Message::RequestConfirmation {
                             device,
                             passkey,
                             response,
@@ -620,7 +634,7 @@ impl Page {
                             });
                         }
 
-                        bluez_zbus::agent1::Message::DisplayPasskey {
+                        cosmic_bluez_zbus::agent1::Message::DisplayPasskey {
                             device,
                             passkey,
                             entered,
@@ -637,7 +651,7 @@ impl Page {
                             });
                         }
 
-                        bluez_zbus::agent1::Message::DisplayPinCode { device, pincode } => {
+                        cosmic_bluez_zbus::agent1::Message::DisplayPinCode { device, pincode } => {
                             let device = self.model.devices.get(&device).map_or_else(
                                 || device.to_string(),
                                 |device| device.alias_or_addr().to_owned(),
@@ -646,16 +660,31 @@ impl Page {
                             self.dialog = Some(Dialog::DisplayPinCode { device, pincode });
                         }
 
-                        bluez_zbus::agent1::Message::RequestPasskey { response, .. } => {
+                        cosmic_bluez_zbus::agent1::Message::RequestPasskey { response, .. } => {
                             _ = response.send(None);
                         }
 
-                        bluez_zbus::agent1::Message::RequestPinCode { response, .. } => {
+                        cosmic_bluez_zbus::agent1::Message::RequestPinCode { response, .. } => {
                             _ = response.send(None);
                         }
 
-                        bluez_zbus::agent1::Message::Cancel => {
+                        cosmic_bluez_zbus::agent1::Message::Cancel => {
                             self.dialog = None;
+                        }
+
+                        cosmic_bluez_zbus::agent1::Message::AuthorizeService {
+                            device,
+                            response,
+                            ..
+                        } => {
+                            let Some(connection) = self.connection.clone() else {
+                                return Task::none();
+                            };
+
+                            return cosmic::task::future(async move {
+                                _ = response.send(is_paired(connection, device).await);
+                                Event::Ok
+                            });
                         }
 
                         _ => (),
@@ -742,8 +771,6 @@ impl Page {
                 self.service_is_enabled = self.service_manager.is_enabled();
                 self.connection = Some(connection.clone());
 
-                let get_adapters_fut = get_adapters(connection.clone());
-
                 if self.subscription.is_none() {
                     let connection = connection.clone();
 
@@ -777,9 +804,9 @@ impl Page {
                         });
 
                     self.subscription = Some(cancellation);
-                    return cosmic::task::batch(vec![cosmic::task::future(get_adapters_fut), task]);
+                    return task.map(Into::into);
                 } else {
-                    return cosmic::task::future(get_adapters_fut);
+                    return cosmic::task::future(get_adapters(connection));
                 }
             }
 
@@ -801,20 +828,8 @@ impl Page {
                     return Task::none();
                 };
 
-                let connection = connection.clone();
-                if let Some((path, adapter)) = self.model.get_selected_adapter_mut() {
-                    let mut fut: Vec<Task<Message>> = vec![cosmic::task::future(get_devices(
-                        connection.clone(),
-                        path.clone(),
-                    ))];
-                    if adapter.enabled == Active::Enabled && adapter.scanning == Active::Disabled {
-                        fut.push(cosmic::task::future(start_discovery(
-                            connection,
-                            path.clone(),
-                        )));
-                    }
-
-                    return cosmic::task::batch(fut);
+                if let Some(search) = self.model.search_with_selected_adapter(connection.clone()) {
+                    return cosmic::task::future(search);
                 }
             }
 
@@ -946,6 +961,22 @@ impl Page {
 
         cosmic::Task::none()
     }
+}
+
+async fn search(connection: zbus::Connection, path: OwnedObjectPath) -> Event {
+    let discovery = start_discovery(connection.clone(), path.clone()).await;
+    let visibility = set_visible(connection, path, true).await;
+
+    if matches!(discovery, Event::Ok) {
+        visibility
+    } else {
+        discovery
+    }
+}
+
+async fn stop_search(connection: zbus::Connection, path: OwnedObjectPath) {
+    stop_discovery(connection.clone(), path.clone()).await;
+    set_visible(connection, path, false).await;
 }
 
 fn status() -> Section<crate::pages::Message> {
