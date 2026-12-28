@@ -80,6 +80,7 @@ slab = "0.4.12"
 slotmap = "1.1.1"
 static_init = "1.0.4"
 sunrise = "3.0.0"
+tempfile = { version = "3.27.0", optional = true }
 timedate1-zbus = { git = "https://github.com/pop-os/dbus-settings-bindings", optional = true }
 tokio = { workspace = true, features = ["fs", "io-util", "process", "sync"] }
 tracing.workspace = true
@@ -192,7 +193,13 @@ page-region = [
     "dep:accounts-zbus",
 ]
 page-sound = ["dep:cosmic-settings-audio-client", "dep:cosmic-settings-sound"]
-page-users = ["xdg-portal", "dep:accounts-zbus", "dep:zbus", "dep:zbus_polkit"]
+page-users = [
+    "xdg-portal",
+    "dep:accounts-zbus",
+    "dep:tempfile",
+    "dep:zbus",
+    "dep:zbus_polkit",
+]
 page-window-management = ["cosmic-comp-config", "dep:cosmic-settings-config"]
 page-workspaces = ["cosmic-comp-config"]
 

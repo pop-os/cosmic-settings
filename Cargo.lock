@@ -1633,6 +1633,7 @@ dependencies = [
  "static_init",
  "sunrise",
  "sysinfo",
+ "tempfile",
  "timedate1-zbus",
  "tokio",
  "tracing",
