@@ -1,6 +1,7 @@
 // Copyright 2023 System76 <info@system76.com>
 // SPDX-License-Identifier: GPL-3.0-only
 
+mod clock;
 mod config;
 pub mod widgets;
 
@@ -30,6 +31,7 @@ use image::imageops::FilterType::Lanczos3;
 use image::{ImageBuffer, Rgba};
 use slotmap::{DefaultKey, Key, SecondaryMap, SlotMap};
 
+use crate::pages::desktop::appearance::colors_and_style::color_button;
 use crate::subscription::WallpaperEvent;
 
 const ZOOM: usize = 0;
@@ -69,6 +71,11 @@ pub enum Message {
     CacheDisplayImage,
     /// Selects an option in the category dropdown menu.
     ChangeCategory(Category),
+    ClockEnabled(bool),
+    ClockSize(usize),
+    ClockColor([f32; 3]),
+    ClockColorDrawer,
+    ClockColorPicker(ColorPickerUpdate),
     /// Emits a wallpaper event.
     Event(WallpaperEvent),
     /// Handles messages from the color dialog.
@@ -127,6 +134,7 @@ pub enum Category {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ContextView {
     AddColor,
+    ClockColor,
 }
 
 /// The page struct for the wallpaper view.
@@ -189,6 +197,12 @@ pub struct Page {
 
     /// Whether the next update should write the selected wallpaper to config.
     config_dirty: bool,
+
+    clock_enabled: bool,
+    clock_size: clock::Size,
+    clock_size_options: Vec<String>,
+    clock_color: [f32; 3],
+    clock_color_model: ColorPickerModel,
 }
 
 impl page::Page<crate::pages::Message> for Page {
@@ -265,10 +279,20 @@ impl page::Page<crate::pages::Message> for Page {
                     &self.color_model,
                 )
                 .map(crate::pages::Message::DesktopWallpaper),
+                ContextView::ClockColor => crate::widget::color_picker_context_view(
+                    None,
+                    fl!("reset-to-default").into(),
+                    Message::ClockColorPicker,
+                    &self.clock_color_model,
+                )
+                .map(crate::pages::Message::DesktopWallpaper),
             },
             crate::pages::Message::CloseContextDrawer,
         )
-        .title(fl!("color-picker"))
+        .title(match view {
+            ContextView::AddColor => fl!("color-picker"),
+            ContextView::ClockColor => fl!("wallpaper", "clock-color"),
+        })
     }
 
     /// Watch for state changes from the cosmic-bg session service.
@@ -294,6 +318,9 @@ impl Default for Page {
     fn default() -> Self {
         let config = Config::new();
         let selected_rotation = Self::get_selected_rotation(config.rotation_frequency);
+        let clock = clock::load();
+        let custom_clock_color = (!clock::COLORS.contains(&clock.color))
+            .then(|| Color::from_rgb(clock.color[0], clock.color[1], clock.color[2]));
 
         let mut page = Page {
             entity: page::Entity::null(),
@@ -361,6 +388,20 @@ impl Default for Page {
             selection: Context::default(),
             update_config: None,
             config_dirty: false,
+            clock_enabled: clock.enabled,
+            clock_size: clock.size,
+            clock_size_options: vec![
+                fl!("wallpaper-clock-size", "small"),
+                fl!("wallpaper-clock-size", "medium"),
+                fl!("wallpaper-clock-size", "large"),
+            ],
+            clock_color: clock.color,
+            clock_color_model: ColorPickerModel::new(
+                fl!("hex"),
+                fl!("rgb"),
+                None,
+                custom_clock_color,
+            ),
         };
 
         page.assign_recent_folders();
@@ -801,6 +842,44 @@ impl Page {
     }
 
     #[must_use]
+    fn clock_colors<'a>(&'a self, label: &'a str) -> Element<'a, Message> {
+        let mut swatches: Vec<Element<'a, Message>> = clock::COLORS
+            .iter()
+            .map(|&color| {
+                color_button(
+                    Some(Message::ClockColor(color)),
+                    Color::from_rgb(color[0], color[1], color[2]),
+                    self.clock_color == color,
+                    48,
+                    48,
+                )
+            })
+            .collect();
+
+        swatches.push(match self.clock_color_model.get_applied_color() {
+            Some(custom) => color_button(
+                Some(Message::ClockColorDrawer),
+                custom,
+                self.clock_color == [custom.r, custom.g, custom.b],
+                48,
+                48,
+            ),
+            None => self
+                .clock_color_model
+                .picker_button(|_| Message::ClockColorDrawer, Some(24))
+                .width(Length::Fixed(48.0))
+                .height(Length::Fixed(48.0))
+                .into(),
+        });
+
+        cosmic::iced::widget::column![
+            text::body(label),
+            cosmic::widget::flex_row(swatches).spacing(16)
+        ]
+        .spacing(cosmic::theme::spacing().space_xxs)
+        .into()
+    }
+
     pub fn display_image_view(&self) -> cosmic::Element<'_, Message> {
         match self.cached_display_handle {
             Some(ref handle) => cosmic::widget::image(handle.clone())
@@ -931,6 +1010,62 @@ impl Page {
 
             Message::ChangeCategory(category) => {
                 return self.change_category(category);
+            }
+
+            Message::ClockEnabled(enabled) => {
+                self.clock_enabled = enabled;
+                clock::set_enabled(enabled);
+            }
+
+            Message::ClockSize(selection) => {
+                if let Some(&size) = clock::Size::ALL.get(selection) {
+                    self.clock_size = size;
+                    clock::set_size(size);
+                }
+            }
+
+            Message::ClockColor(color) => {
+                self.clock_color = color;
+                clock::set_color(color);
+            }
+
+            Message::ClockColorDrawer => {
+                self.context_view = Some(ContextView::ClockColor);
+                return cosmic::task::message(crate::app::Message::OpenContextDrawer(self.entity));
+            }
+
+            Message::ClockColorPicker(update) => {
+                let close = matches!(
+                    update,
+                    ColorPickerUpdate::AppliedColor
+                        | ColorPickerUpdate::Reset
+                        | ColorPickerUpdate::Cancel
+                );
+                let apply = matches!(
+                    update,
+                    ColorPickerUpdate::ActionFinished
+                        | ColorPickerUpdate::AppliedColor
+                        | ColorPickerUpdate::Reset
+                );
+
+                let mut tasks = vec![self.clock_color_model.update::<crate::app::Message>(update)];
+
+                if apply {
+                    self.clock_color = self
+                        .clock_color_model
+                        .get_applied_color()
+                        .map_or(clock::WHITE, |color| [color.r, color.g, color.b]);
+                    clock::set_color(self.clock_color);
+                }
+
+                if close {
+                    self.context_view = None;
+                    tasks.push(cosmic::task::message(crate::app::Message::PageMessage(
+                        crate::pages::Message::CloseContextDrawer,
+                    )));
+                }
+
+                return Task::batch(tasks);
             }
 
             Message::ColorSelect(color) => {
@@ -1344,6 +1479,9 @@ pub fn settings() -> Section<crate::pages::Message> {
         fit_label = fl!("wallpaper", "fit");
         slide_label = fl!("wallpaper", "slide");
         change_label = fl!("wallpaper", "change");
+        clock_label = fl!("wallpaper", "clock");
+        clock_size_label = fl!("wallpaper", "clock-size");
+        clock_color_label = fl!("wallpaper", "clock-color");
     });
 
     Section::default()
@@ -1454,6 +1592,32 @@ pub fn settings() -> Section<crate::pages::Message> {
                     column.into()
                 }
             });
+
+            let mut clock_column = list_column().add(
+                settings::item::builder(&descriptions[clock_label])
+                    .toggler(page.clock_enabled, Message::ClockEnabled),
+            );
+
+            if page.clock_enabled {
+                let clock_size = cosmic::widget::dropdown::popup_dropdown(
+                    &page.clock_size_options,
+                    clock::Size::ALL
+                        .iter()
+                        .position(|size| *size == page.clock_size),
+                    Message::ClockSize,
+                    window::Id::RESERVED,
+                    Message::Surface,
+                    |a| {
+                        crate::app::Message::PageMessage(crate::pages::Message::DesktopWallpaper(a))
+                    },
+                );
+
+                clock_column = clock_column
+                    .add(settings::item(&descriptions[clock_size_label], clock_size))
+                    .add(page.clock_colors(&descriptions[clock_color_label]));
+            }
+
+            children.push(clock_column.into());
 
             let category_selection =
                 dropdown::multi::dropdown(&page.categories, Message::ChangeCategory);

@@ -334,12 +334,20 @@ desktop = Desktop
 
 wallpaper = Wallpaper
     .change = Change image every
+    .clock = Clock
+    .clock-color = Clock color
+    .clock-size = Clock size
     .fit = Wallpaper fit
     .folder-dialog = Choose wallpaper folder
     .image-dialog = Choose wallpaper image
     .plural = Wallpapers
     .same = Same wallpaper on all displays
     .slide = Slideshow
+
+wallpaper-clock-size =
+    .small = Small
+    .medium = Medium
+    .large = Large
 
 add-color = Add color
 add-image = Add image
