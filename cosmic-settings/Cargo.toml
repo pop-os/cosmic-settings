@@ -124,7 +124,7 @@ git = "https://github.com/AerynOS/locales-rs"
 optional = true
 
 [features]
-default = ["a11y", "avif", "linux", "single-instance", "wgpu", "systemd"]
+default = ["a11y", "avif", "linux", "single-instance", "wgpu", "systemd", "openrc"]
 avif = ["image/avif-native"]
 gettext = ["dep:gettext-rs"]
 systemd = []

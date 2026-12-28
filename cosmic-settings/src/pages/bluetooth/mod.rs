@@ -590,9 +590,9 @@ impl Page {
                 }
 
                 Event::DBusServiceUnknown => {
-                    // D-Bus activation for org.bluez is absent.  On systemd this usually
+                    // D-Bus activation for org.bluez is absent. On systemd this usually
                     // means bluez isn't installed; on OpenRC it may be installed but lack
-                    // the D-Bus service file.  Check the service manager to disambiguate.
+                    // the D-Bus service file. Check the service manager to disambiguate.
                     if self.service_manager.is_installed() {
                         // Service manager confirms the service exists — query its real state.
                         self.bluez_service_unknown = false;
