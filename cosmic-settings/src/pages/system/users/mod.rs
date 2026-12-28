@@ -21,6 +21,7 @@ use std::io::{BufRead, BufReader};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tempfile::NamedTempFile;
 use url::Url;
 use zbus_polkit::policykit1::CheckAuthorizationFlags;
 
@@ -132,15 +133,27 @@ impl From<Message> for crate::pages::Message {
     }
 }
 
-fn prepare_icon_file(path: &Path) -> Result<PathBuf, Box<dyn std::error::Error>> {
+fn prepare_icon_file(path: &Path) -> Result<Option<NamedTempFile>, Box<dyn std::error::Error>> {
     let metadata = std::fs::metadata(path)?;
     let file_size = metadata.len();
 
     tracing::debug!("Icon file size: {} bytes", file_size);
 
     if file_size <= ICON_SIZE_THRESHOLD {
-        tracing::debug!("File size is acceptable, using original file");
-        return Ok(path.to_path_buf());
+        if path.to_str().is_some() {
+            tracing::debug!("File size is acceptable, using original file");
+            return Ok(None);
+        }
+
+        let mut temp_file = NamedTempFile::new()?;
+
+        tracing::debug!(
+            "File name isn't UTF-8, copying it to: {:?}",
+            temp_file.path()
+        );
+
+        std::io::copy(&mut File::open(path)?, &mut temp_file)?;
+        return Ok(Some(temp_file));
     }
 
     tracing::info!(
@@ -166,22 +179,20 @@ fn prepare_icon_file(path: &Path) -> Result<PathBuf, Box<dyn std::error::Error>>
     let resized = img.resize(new_width, new_height, image::imageops::FilterType::Lanczos3);
 
     // Create a temporary file for the resized icon
-    let temp_dir = std::env::temp_dir();
-    let temp_filename = format!("cosmic-settings-icon-{}.png", std::process::id());
-    let temp_path = temp_dir.join(temp_filename);
+    let mut temp_file = NamedTempFile::new()?;
 
-    tracing::debug!("Saving resized icon to: {:?}", temp_path);
+    tracing::debug!("Saving resized icon to: {:?}", temp_file.path());
 
-    resized.save(&temp_path)?;
+    resized.write_to(&mut temp_file, image::ImageFormat::Png)?;
 
-    let new_size = std::fs::metadata(&temp_path)?.len();
+    let new_size = temp_file.as_file().metadata()?.len();
     tracing::info!("Resized icon file size: {} bytes", new_size);
 
     if new_size > MAX_ICON_SIZE_BYTES {
         tracing::warn!("Resized file is still too large, but attempting anyway");
     }
 
-    Ok(temp_path)
+    Ok(Some(temp_file))
 }
 
 impl page::Page<crate::pages::Message> for Page {
@@ -528,18 +539,25 @@ impl Page {
                     };
 
                     // Prepare the icon file, resizing if necessary to fit within accountsservice's 1MB limit
-                    let icon_path = match prepare_icon_file(&path) {
-                        Ok(p) => p,
+                    let temp_file = match prepare_icon_file(&path) {
+                        Ok(temp_file) => temp_file,
                         Err(why) => {
                             tracing::error!(?why, "failed to prepare icon file");
                             return Message::None;
                         }
                     };
 
-                    let result = request_permission_on_denial(&conn, || {
-                        user.set_icon_file(icon_path.to_str().unwrap())
-                    })
-                    .await;
+                    let icon_path = temp_file
+                        .as_ref()
+                        .map_or(path.as_path(), NamedTempFile::path);
+
+                    let Some(icon_path) = icon_path.to_str() else {
+                        tracing::error!(?icon_path, "icon path is not UTF-8");
+                        return Message::None;
+                    };
+
+                    let result =
+                        request_permission_on_denial(&conn, || user.set_icon_file(icon_path)).await;
 
                     if let Err(why) = result {
                         tracing::error!(?why, "failed to set profile icon");
