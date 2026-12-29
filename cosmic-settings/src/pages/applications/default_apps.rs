@@ -6,14 +6,14 @@ use cosmic::iced::{Alignment, Length};
 use cosmic::widget::{self, dropdown, icon, settings};
 use cosmic::{Apply, Element, Task, surface};
 use cosmic_config::{ConfigGet, ConfigSet};
-use cosmic_settings_config::shortcuts::SystemActions;
 use cosmic_settings_config::shortcuts::action::System;
 use cosmic_settings_page::{self as page, Section, section};
 use freedesktop_desktop_entry::{DesktopEntry, default_paths, get_languages_from_env};
 use mime::Mime;
+use ron::value::RawValue;
 use slotmap::SlotMap;
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::SeekFrom;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -377,9 +377,14 @@ fn apps() -> Section<crate::pages::Message> {
 }
 
 fn assign_default_terminal(config: &cosmic_config::Config, appid: &str) {
-    let mut actions = config
-        .get_local::<SystemActions>("system_actions")
-        .unwrap_or_default();
+    let mut actions = match config.get_local::<BTreeMap<Box<RawValue>, String>>("system_actions") {
+        Ok(actions) => actions,
+        Err(why) if why.is_err() => {
+            tracing::error!(?why, "Unable to read system_actions shortcuts config");
+            return;
+        }
+        Err(_) => BTreeMap::new(),
+    };
 
     let default_paths = default_paths();
     let mut resolved_path = None;
@@ -401,8 +406,10 @@ fn assign_default_terminal(config: &cosmic_config::Config, appid: &str) {
 
         if let Ok(desktop_entry) = desktop_entry
             && let Some(exec) = desktop_entry.exec()
+            && let Ok(terminal) = RawValue::from_rust(&System::Terminal)
         {
-            actions.insert(System::Terminal, String::from(exec));
+            actions.retain(|action, _| action.trim() != &*terminal);
+            actions.insert(terminal, String::from(exec));
 
             if let Err(why) = config.set("system_actions", actions) {
                 tracing::error!(?why, "Unable to set system_actions shortcuts config");
