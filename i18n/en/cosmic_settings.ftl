@@ -677,6 +677,9 @@ sound-applications = Applications
     .desc = Application volumes and settings
     .none = No applications are using sound
 
+system-sounds = System sounds
+    .volume= System sounds volume
+
 # No speaker, headphones, or microphone plugged into sound card port
 sound-device-port-unplugged = Unplugged
 sound-hd-audio = HD Audio
