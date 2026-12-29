@@ -10,7 +10,7 @@ use cosmic::iced;
 use cosmic::iced::core::clipboard::IconSurface;
 use cosmic::widget::{Column, button, column, container, icon, list_column, row, text, text_input};
 
-use cosmic::cosmic_config::{Config, CosmicConfigEntry};
+use cosmic::cosmic_config::{Config, ConfigSet, CosmicConfigEntry};
 use cosmic::iced::core::widget::{Operation, Tree, tree};
 use cosmic::iced::core::{Clipboard, Shell, Widget, layout, renderer, window};
 use cosmic::iced::runtime::Task;
@@ -207,6 +207,22 @@ pub enum ContextDrawerVariant {
     AddApplet,
 }
 
+fn reorder(list: &mut Vec<String>, applets: Vec<Applet<'_>>, available: &[Applet<'_>]) {
+    let mut applets = applets.into_iter().map(|a| a.id.into_owned());
+    let mut reordered: Vec<String> = list
+        .drain(..)
+        .filter_map(|id| {
+            if available.iter().any(|a| a.id.as_ref() == id) {
+                applets.next()
+            } else {
+                Some(id)
+            }
+        })
+        .collect();
+    reordered.extend(applets);
+    *list = reordered;
+}
+
 impl Page {
     pub fn save(&self) {
         let Some(config) = self.current_config.as_ref() else {
@@ -217,7 +233,10 @@ impl Page {
             error!("No panel config helper. Failed to save applets.");
             return;
         };
-        if let Err(e) = config.write_entry(helper) {
+        if let Err(e) = helper.set("plugins_wings", &config.plugins_wings) {
+            error!("Failed to save applets: {:?}", e);
+        }
+        if let Err(e) = helper.set("plugins_center", &config.plugins_center) {
             error!("Failed to save applets: {:?}", e);
         }
     }
@@ -312,7 +331,7 @@ impl Page {
                     ));
                     return Task::none();
                 };
-                *list = start_list.into_iter().map(|a| a.id.into()).collect();
+                reorder(list, start_list, &self.available_entries);
             }
             Message::ReorderCenter(center_list) => {
                 let Some(config) = self.current_config.as_mut() else {
@@ -327,7 +346,7 @@ impl Page {
                     );
                     return Task::none();
                 };
-                *list = center_list.into_iter().map(|a| a.id.into()).collect();
+                reorder(list, center_list, &self.available_entries);
             }
             Message::ReorderEnd(end_list) => {
                 let Some(config) = self.current_config.as_mut() else {
@@ -340,7 +359,7 @@ impl Page {
                     ));
                     return Task::none();
                 };
-                *list = end_list.into_iter().map(|a| a.id.into()).collect();
+                reorder(list, end_list, &self.available_entries);
             }
             Message::Applets(applets) => {
                 self.available_entries = applets;
