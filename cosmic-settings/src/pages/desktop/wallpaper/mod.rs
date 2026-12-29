@@ -786,9 +786,16 @@ impl Page {
                 .find(|entry| entry.output == output)
         };
 
+        // if switching to single wallpaper, clear the rotation frequency
+        let rotation_frequency = if path.is_dir() {
+            self.config.rotation_frequency
+        } else {
+            0
+        };
+
         let entry = Entry::new(output, wallpaper::Source::Path(path))
             .scaling_mode(scaling_mode)
-            .rotation_frequency(self.config.rotation_frequency);
+            .rotation_frequency(rotation_frequency);
 
         if let Some(old_entry) = old_entry {
             entry
@@ -1247,13 +1254,16 @@ impl Page {
             ScalingMode::Fit(_) => self.selected_fit = FIT,
         }
 
-        match entry.rotation_frequency {
-            600 => self.selected_rotation = MINUTES_10,
-            900 => self.selected_rotation = MINUTES_15,
-            1800 => self.selected_rotation = MINUTES_30,
-            3600 => self.selected_rotation = HOUR_1,
-            7200 => self.selected_rotation = HOUR_2,
-            _ => self.selected_rotation = MINUTES_5,
+        // don't clear previous selection when a single wallpaper is selected
+        if entry.rotation_frequency > 0 {
+            match entry.rotation_frequency {
+                600 => self.selected_rotation = MINUTES_10,
+                900 => self.selected_rotation = MINUTES_15,
+                1800 => self.selected_rotation = MINUTES_30,
+                3600 => self.selected_rotation = HOUR_1,
+                7200 => self.selected_rotation = HOUR_2,
+                _ => self.selected_rotation = MINUTES_5,
+            }
         }
 
         self.config.rotation_frequency = entry.rotation_frequency;
