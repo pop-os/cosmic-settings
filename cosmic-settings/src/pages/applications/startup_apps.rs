@@ -145,7 +145,17 @@ impl page::Page<crate::pages::Message> for Page {
             let user_entries =
                 freedesktop_desktop_entry::Iter::new(user_dirs.into_iter()).entries(Some(&locales));
 
-            let mut user_entries_vec = user_entries.collect_vec();
+            let mut user_entries_vec = user_entries
+                .filter(|entry| {
+                    !entry.hidden()
+                        && entry
+                            .only_show_in()
+                            .is_none_or(|desktops| desktops.contains(&"COSMIC"))
+                        && !entry
+                            .not_show_in()
+                            .is_some_and(|desktops| desktops.contains(&"COSMIC"))
+                })
+                .collect_vec();
             sort_entries_by_name(&mut user_entries_vec, &locales);
 
             let mut apps_hash = HashMap::with_capacity(1);
