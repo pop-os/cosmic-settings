@@ -59,6 +59,37 @@ pub trait Page<Message: Clone + 'static>: Downcast {
         None
     }
 
+    /// Set focus in app
+    #[allow(unused)]
+    #[inline]
+    fn focus(&self) -> Task<Message> {
+        Task::none()
+    }
+
+    /// Get info on dialog state
+    #[inline]
+    fn dialog_open(&self) -> bool {
+        false
+    }
+
+    /// Order page to close dialog
+    #[inline]
+    fn close_dialog(&mut self) {
+        ()
+    }
+
+    /// Get info on dialog state
+    #[inline]
+    fn block_escape(&self) -> bool {
+        false
+    }
+
+    /// Order page to handle escape event
+    #[inline]
+    fn handle_escape(&mut self) {
+        ()
+    }
+
     /// Response from a file chooser dialog request.
     #[inline]
     fn file_chooser(&mut self, _selected: Vec<url::Url>) -> Task<Message> {
@@ -76,6 +107,13 @@ pub trait Page<Message: Clone + 'static>: Downcast {
     #[inline]
     fn on_context_drawer_close(&mut self) -> Task<Message> {
         Task::none()
+    }
+
+    /// Used for preparing page for search
+    #[allow(unused)]
+    #[inline]
+    fn on_search(&mut self) -> Task<Message> {
+        self.on_enter()
     }
 
     /// Reload page metadata via a Task.

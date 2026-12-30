@@ -30,6 +30,10 @@ use slab::Slab;
 use slotmap::{DefaultKey, Key, SecondaryMap, SlotMap};
 use std::collections::BTreeSet;
 use std::io;
+use std::sync::LazyLock;
+
+pub static SEARCH_ID: LazyLock<widget::Id> =
+    LazyLock::new(|| widget::Id::new("KEYBOARD_SHORTCUTS_SEARCH_ID"));
 
 pub struct Page {
     entity: page::Entity,
@@ -148,6 +152,10 @@ impl page::Page<crate::pages::Message> for Page {
         }
     }
 
+    fn focus(&self) -> Task<crate::pages::Message> {
+        widget::text_input::focus(SEARCH_ID.clone())
+    }
+
     fn on_enter(&mut self) -> Task<crate::pages::Message> {
         if self.shortcuts_context.is_none() {
             self.shortcuts_context = cosmic_settings_config::shortcuts::context().ok();
@@ -171,6 +179,14 @@ impl page::Page<crate::pages::Message> for Page {
         self.search_model
             .subscription(core)
             .map(|m| crate::pages::Message::KeyboardShortcuts(Message::SearchShortcut(m)))
+    }
+
+    fn block_escape(&self) -> bool {
+        return self.search.input != "";
+    }
+
+    fn handle_escape(&mut self) {
+        self.search.input.clear();
     }
 }
 
@@ -443,6 +459,7 @@ fn shortcuts() -> Section<crate::pages::Message> {
                 .width(314.)
                 .on_clear(Message::Search(String::new()))
                 .on_input(Message::Search)
+                .id(SEARCH_ID.clone())
                 .apply(widget::container)
                 .padding([2, 0, 0, 0])
                 .center_x(Length::Fill);
