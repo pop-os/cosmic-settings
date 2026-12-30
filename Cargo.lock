@@ -1497,6 +1497,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cosmic-notifications-config"
+version = "1.12.0"
+source = "git+https://github.com/pop-os/cosmic-notifications#e96d61bbc50658816b6cf8a161ee2de15ba32634"
+dependencies = [
+ "cosmic-config",
+ "serde",
+]
+
+[[package]]
 name = "cosmic-osk-config"
 version = "1.12.0"
 source = "git+https://github.com/pop-os/cosmic-osk#588a52bd73c99c60714d3645ede583decbe78a20"
@@ -1574,6 +1583,7 @@ dependencies = [
  "cosmic-config",
  "cosmic-idle-config",
  "cosmic-mime-apps",
+ "cosmic-notifications-config",
  "cosmic-osk-config",
  "cosmic-panel-config",
  "cosmic-protocols",
