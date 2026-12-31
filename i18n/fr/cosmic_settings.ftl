@@ -271,6 +271,7 @@ interface-density = Densité de l'interface
 window-management-appearance = Gestion des fenêtres
     .active-hint = Taille de l'indice de fenêtre active
     .gaps = Espaces entre les fenêtres agencées
+    .maximize-single = Maximiser une fenêtre agencée seule
 
 ### Experimental
 

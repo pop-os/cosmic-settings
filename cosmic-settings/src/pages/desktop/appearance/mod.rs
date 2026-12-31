@@ -498,9 +498,7 @@ impl Page {
 
             #[cfg(feature = "cosmic-comp-config")]
             Message::DrawerCorners(message) => {
-                if let Some(context_view) = self.context_view.as_ref() {
-                    tasks.push(self.drawer.update_shadow_and_corners(message, context_view));
-                }
+                tasks.push(self.drawer.update_shadow_and_corners(message));
             }
 
             Message::WindowHintSize(active_hint) => {
@@ -941,6 +939,7 @@ pub fn window_management() -> Section<crate::pages::Message> {
     crate::slab!(descriptions {
         active_hint = fl!("window-management-appearance", "active-hint");
         gaps = fl!("window-management-appearance", "gaps");
+        maximize_single = fl!("window-management-appearance", "maximize-single");
         shadow_and_corners_txt = fl!("shadow-and-corners");
     });
 
@@ -977,10 +976,21 @@ pub fn window_management() -> Section<crate::pages::Message> {
 
             #[cfg(feature = "cosmic-comp-config")]
             {
-                section = section.add(crate::widget::go_next_item(
-                    &descriptions[shadow_and_corners_txt],
-                    Message::DrawerOpen(ContextView::ShadowAndCorners),
-                ));
+                section = section
+                    .add(
+                        settings::item::builder(&descriptions[maximize_single]).toggler(
+                            page.drawer.maximize_single_tiled_window(),
+                            |enabled| {
+                                Message::DrawerCorners(drawer::CornerMessage::MaximizeSingleTiled(
+                                    enabled,
+                                ))
+                            },
+                        ),
+                    )
+                    .add(crate::widget::go_next_item(
+                        &descriptions[shadow_and_corners_txt],
+                        Message::DrawerOpen(ContextView::ShadowAndCorners),
+                    ));
             }
 
             section

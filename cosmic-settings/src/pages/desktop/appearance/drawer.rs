@@ -42,7 +42,30 @@ pub struct Content {
 
     comp_config: cosmic_config::Config,
     #[cfg(feature = "cosmic-comp-config")]
-    appearance_conf: cosmic_comp_config::AppearanceConfig,
+    appearance_conf: AppearanceSettings,
+}
+
+#[cfg(feature = "cosmic-comp-config")]
+#[derive(Debug, Clone, Copy, serde::Deserialize, serde::Serialize)]
+struct AppearanceSettings {
+    clip_floating_windows: bool,
+    clip_tiled_windows: bool,
+    shadow_tiled_windows: bool,
+    #[serde(default)]
+    maximize_single_tiled_window: bool,
+}
+
+#[cfg(feature = "cosmic-comp-config")]
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        let defaults = cosmic_comp_config::AppearanceConfig::default();
+        Self {
+            clip_floating_windows: defaults.clip_floating_windows,
+            clip_tiled_windows: defaults.clip_tiled_windows,
+            shadow_tiled_windows: defaults.shadow_tiled_windows,
+            maximize_single_tiled_window: false,
+        }
+    }
 }
 
 #[cfg(feature = "cosmic-comp-config")]
@@ -51,6 +74,7 @@ pub enum CornerMessage {
     ClipFloating(bool),
     ClipTiled(bool),
     ShadowTiled(bool),
+    MaximizeSingleTiled(bool),
 }
 
 #[derive(Debug, Clone)]
@@ -81,7 +105,7 @@ impl From<&theme_manager::Manager> for Content {
         let comp_config = cosmic_config::Config::new("com.system76.CosmicComp", 1).unwrap();
         #[cfg(feature = "cosmic-comp-config")]
         let appearance_conf = comp_config
-            .get::<cosmic_comp_config::AppearanceConfig>("appearance_settings")
+            .get::<AppearanceSettings>("appearance_settings")
             .unwrap_or_default();
         Self {
             context_view: None,
@@ -321,11 +345,7 @@ impl Content {
     }
 
     #[cfg(feature = "cosmic-comp-config")]
-    pub fn update_shadow_and_corners(
-        &mut self,
-        message: CornerMessage,
-        _context_view: &ContextView,
-    ) -> Task<app::Message> {
+    pub fn update_shadow_and_corners(&mut self, message: CornerMessage) -> Task<app::Message> {
         match message {
             CornerMessage::ClipFloating(enabled) => {
                 self.appearance_conf.clip_floating_windows = enabled;
@@ -335,6 +355,9 @@ impl Content {
             }
             CornerMessage::ShadowTiled(enabled) => {
                 self.appearance_conf.shadow_tiled_windows = enabled;
+            }
+            CornerMessage::MaximizeSingleTiled(enabled) => {
+                self.appearance_conf.maximize_single_tiled_window = enabled;
             }
         }
 
@@ -346,6 +369,11 @@ impl Content {
         }
 
         Task::none()
+    }
+
+    #[cfg(feature = "cosmic-comp-config")]
+    pub fn maximize_single_tiled_window(&self) -> bool {
+        self.appearance_conf.maximize_single_tiled_window
     }
 
     pub fn on_open<F>(
