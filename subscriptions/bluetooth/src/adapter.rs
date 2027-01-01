@@ -5,13 +5,18 @@ use crate::properties::Properties;
 use crate::{Active, Event};
 use cosmic_bluez_zbus::adapter1::Adapter1Proxy;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::hash::{Hash, Hasher};
+use std::io::Write;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::time::Duration;
 use zbus::OwnedObjectPath;
 use zbus::proxy::CacheProperties;
 
 const ATTEMPTS: u64 = 5;
+const RFKILL_TYPE_BLUETOOTH: u8 = 2;
+const RFKILL_OP_CHANGE: u8 = 2;
 
 #[derive(Default, Debug, Clone)]
 pub struct Adapter {
@@ -237,14 +242,6 @@ pub async fn set_visible(
     }
 }
 
-// In some distros, rfkill is only in sbin, which isn't normally in PATH
-// TODO: Directly access `/dev/rfkill`
-pub fn rfkill_path_var() -> std::ffi::OsString {
-    let mut path = std::env::var_os("PATH").unwrap_or_default();
-    path.push(":/usr/sbin");
-    path
-}
-
 pub async fn change_adapter_status(
     connection: zbus::Connection,
     adapter_path: OwnedObjectPath,
@@ -284,48 +281,52 @@ async fn rfkill(adapter_path: &OwnedObjectPath, active: bool) -> bool {
         return false;
     };
 
-    let list = tokio::process::Command::new("rfkill")
-        .env("PATH", rfkill_path_var())
-        .args(["--noheadings", "--output", "ID,DEVICE"])
-        .output()
-        .await;
+    let name = name.to_owned();
+    tokio::task::spawn_blocking(move || set_rfkill(&name, active))
+        .await
+        .unwrap_or(false)
+}
 
-    let id = list.ok().and_then(|output| {
-        String::from_utf8_lossy(&output.stdout)
-            .lines()
-            .find_map(|row| {
-                let mut columns = row.split_whitespace();
-                let id = columns.next()?;
-                (columns.next()? == name).then(|| id.to_owned())
-            })
-    });
-
-    let Some(id) = id else {
+fn set_rfkill(name: &OsStr, active: bool) -> bool {
+    let Some(index) = rfkill_index(name) else {
         tracing::warn!("Failed to find rfkill ID for bluetooth adapter {name:?}");
         return false;
     };
 
-    let result = tokio::process::Command::new("rfkill")
-        .env("PATH", rfkill_path_var())
-        .arg(if active { "unblock" } else { "block" })
-        .arg(id)
-        .output()
-        .await;
+    let mut event = [0; 8];
+    event[..4].copy_from_slice(&index.to_ne_bytes());
+    event[4] = RFKILL_TYPE_BLUETOOTH;
+    event[5] = RFKILL_OP_CHANGE;
+    event[6] = u8::from(!active);
 
-    match result {
-        Ok(output) if output.status.success() => true,
-        Ok(output) => {
-            tracing::error!(
-                "Failed to set bluetooth state using rfkill: {}",
-                String::from_utf8_lossy(&output.stderr).trim()
-            );
-            false
-        }
+    match std::fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/rfkill")
+        .and_then(|mut rfkill| rfkill.write_all(&event))
+    {
+        Ok(()) => true,
         Err(why) => {
             tracing::error!("Failed to set bluetooth state using rfkill. {why:?}");
             false
         }
     }
+}
+
+fn rfkill_index(name: &OsStr) -> Option<u32> {
+    std::fs::read_dir("/sys/class/rfkill")
+        .ok()?
+        .flatten()
+        .find_map(|entry| {
+            let path = entry.path();
+            if std::fs::read(path.join("name")).ok()?.trim_ascii_end() != name.as_bytes() {
+                return None;
+            }
+            std::fs::read_to_string(path.join("index"))
+                .ok()?
+                .trim()
+                .parse()
+                .ok()
+        })
 }
 
 pub async fn get_adapters(connection: zbus::Connection) -> Event {
