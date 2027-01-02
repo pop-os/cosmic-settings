@@ -515,6 +515,9 @@ style = Tyyli
     .round = Pyöristetty
     .slightly-round = Hieman pyöristetty
     .square = Nelikulmainen
+    .frosty = Huurteinen
+    .glassy = Lasimainen
+    .custom = Mukautettu
     .frosted-glass = Huurteinen lasi
     .frosted-system-interface = Järjestelmän käyttöliittymä
     .frosted-system-interface-desc = Toteuttaa huurteisen lasin käynnistimeen, sovelluskirjastoon, työtilan yleiskuvaan ja näytöllä näkyviin säätimiin
@@ -791,6 +794,7 @@ accessibility = Esteettömyys
     .color-filters = Värisuodattimet
     .shake-cursor = Ravista osoitinta paikantaaksesi sen
     .shake-cursor-desc = Ravista nopeasti hiirtä suurentaaksesi osoittimen väliaikaisesti
+    .cursor-size = Osoittimen koko
 debug = Vianjäljitys
 system-shortcut = Järjestelmä
     .app-library = Avaa sovelluskirjasto
@@ -895,3 +899,33 @@ cursor-theme = Osoitinteema
 toolkit-theming = Piirtokirjaston teemoitus
 decoration-preference = Käytä järjestelmän ikkunaotsakkeita jos mahdollista
     .desc = Sovellukset saattavat käyttää omia ikkunaotsakkeita joissain tapauksissa
+mobility = Liikkuvuus
+legacy-app-input-emulation = Syötteen emulointi X11-sovelluksissa
+    .desc = Jotkin X11-sovellukset, kuten Steam Input tai automaatiotyökalut, emuloivat näppäimistön ja hiiren syötettä. Emuloitu syöte voi tavoittaa minkä tahansa ikkunan, joten COSMIC kysyy lupaa ennen sallimista. Sovellukset tunnistetaan niiden ilmoittamilla nimillä, joita ei ole vahvistettu.
+    .allow-all = Salli kaikki X11-sovellukset kysymättä
+    .allow-all-desc = Sovellukset, jotka olet estänyt, ovat kuitenkin estetty..
+    .apps = Sovellusoikeudet
+    .apps-count =
+        { $count ->
+            [0] Ei mitään
+            [one] 1 sovellus
+           *[other] { $count } sovellusta
+        }
+    .remembered = Muistetut sovellukset
+    .remembered-desc = Nämä vastaukset säilytetään uloskirjautumisen jälkeen.
+    .empty = Ei muistettuja sovelluksia. Valitse “Muista valinta” kun sovellus kysyy lupaa, niin se ilmestyy tänne..
+    .allow = Salli
+    .deny = Estä
+    .remove = Unohda
+    .session = Tämä istunto
+    .session-desc = Nämä vastaukset ovat voimassa uloskirjautumiseen saakka. Sovellus kysyy sen jälkeen uudelleen lupaa.
+    .remember = Muista
+power-button-led = Virtapainikkeen LED-valo
+    .active-brightness = Kirkkaus aktiivisena
+    .off-brightness = Kirkkaus sammutettuna
+    .suspend-brightness = Kirkkaus valmiustilassa
+    .suspend-mode = Valmiustilan asetus
+    .continuous = Jatkuva
+    .pulse = Sykkivä
+tap-and-drag = Napauta ja raahaa
+drag-lock = Raahauslukitus
