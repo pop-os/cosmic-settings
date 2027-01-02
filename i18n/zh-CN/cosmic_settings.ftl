@@ -185,7 +185,7 @@ accessibility = 无障碍
     .invert-colors = 颜色反转
     .color-filters = 色彩滤镜
     .shake-cursor = 晃动指针来寻找它
-    .shake-cursor-desc = 快速晃动鼠标以暂时放大指标
+    .shake-cursor-desc = 快速晃动鼠标以暂时放大指针
     .cursor-size = 指针大小
 hearing = 听觉
     .mono = 播放立体声音频为单声道
@@ -259,7 +259,7 @@ never = 从不
 
 appearance = 外观
     .title = 自定义主题
-    .description = 壁纸、色彩，以及屏幕上视觉呈现的形状
+    .description = 壁纸、颜色以及屏幕上视觉呈现的形状
 accent-color = 主题色
 app-background = 窗口背景
 auto = 自动
@@ -989,7 +989,7 @@ theme-bundles-import = 导入主题
 theme-bundles-import-file = 选择文件
 theme-bundles-import-input-label = 主题名字
 theme-bundles-import-title = 导入主题
-theme-bundles-light = 浅色模式
+theme-bundles-light = 浅色主题
 theme-bundles-rename-title = 重命名主题
 theme-bundles-save-as = 另存为…
 theme-bundles-save-as-title = 主题另存为
@@ -1026,3 +1026,22 @@ power-button-led = 电源按钮 LED 灯
     .suspend-mode = 待机模式
     .continuous = 持续亮度
     .pulse = 脉冲亮度
+legacy-app-input-emulation = X11 应用程序输入模拟
+    .desc = 有些 X11 应用程序会模拟键盘和鼠标输入，比如 Steam 输入或自动化工具。模拟的输入可传送到任何窗口，因此 COSMIC 会先询问许可。应用程序通过其报告的名称进行识别，但该名称未经核实。
+    .allow-all = 允许所有 X11 应用程序，无需询问
+    .allow-all-desc = 已拒绝的应用程序仍会被拒绝。
+    .apps = 应用程序权限
+    .apps-count =
+        { $count ->
+            [0] 无
+           *[other] { $count } 个应用程序
+        }
+    .remembered = 已记住的应用程序
+    .remembered-desc = 登出后仍会保存这些选择。
+    .empty = 暂无已记住的应用程序。当应用程序询问时，选择“记住我的选择”，该程序便会出现在此处。
+    .allow = 允许
+    .deny = 拒绝
+    .remove = 忘记
+    .session = 会话
+    .session-desc = 这些选择只保留到您登出为止，应用程式下次会再次询问。
+    .remember = 记住
