@@ -89,6 +89,9 @@ inherits = "release"
 lto = "off"
 debug = true
 
+[patch.'https://github.com/pop-os/cosmic-settings-daemon']
+cosmic-settings-config = { git = "https://github.com/blakewilliams1/cosmic-settings-daemon/" }
+
 # [patch.'https://github.com/pop-os/cosmic-text']
 # cosmic-text = { git = "https://github.com/pop-os/cosmic-text//", rev = "b017d7c" }
 
