@@ -719,6 +719,12 @@ power-button-led = Power button LED
     .continuous = Continuous
     .pulse = Pulse
 
+ups = UPS
+    .critical-action = Critical battery action
+    .critical-level = Critical battery level
+    .shut-down = Shut down
+    .hibernate = Hibernate
+
 power-mode = Power mode
     .battery = Extended battery life
     .battery-desc = Reduced power usage and silent performance
